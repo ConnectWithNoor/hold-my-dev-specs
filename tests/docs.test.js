@@ -21,7 +21,7 @@ const mermaidBlocks = (md) => [...md.matchAll(/```mermaid\n([\s\S]*?)```/g)].map
 const REQUIRED = {
   readme: ['The method', 'The stages and your approval', 'Who controls what', 'Best practices it follows', 'How it compares',
     'Install', 'Quick start', 'Profiles', 'Requirements', 'Permission prompts to expect', "What the protections can and can't do", 'Go deeper', 'License'],
-  how: ['Skills', 'Helpers (agents)', 'Hooks', 'One task, step by step', 'Evals', 'Saving context and usage'],
+  how: ['Skills', 'Helpers (agents)', 'Hooks', 'One feature, step by step', 'Evals', 'Saving context and usage'],
   contributing: ['Set up', 'Making a change', 'Evals', 'Privacy', 'License'],
 };
 
@@ -86,7 +86,7 @@ test('README: the lanes, the one approval in natural words, and the four reasons
 });
 
 test('README and how-it-works: no v0.1 wording left', () => {
-  for (const [key, t] of [['readme', text.readme]]) {
+  for (const [key, t] of [['readme', text.readme], ['how', text.how]]) {
     assert.doesNotMatch(t, /approve (spec|plan|both)|fresh (fixer|implementer)|quick lane|process log|3 failed rounds|typed phrase|Each phrase shows/i, key);
   }
 });
@@ -110,8 +110,8 @@ test('how-it-works: names every skill, helper and hook script that exists, and h
   const [seq] = mermaidBlocks(text.how);
   assert.match(seq, /^sequenceDiagram/);
   for (const who of ['Master', 'Test author', 'Implementer', 'Verifier']) assert.ok(seq.includes(who), who);
-  assert.match(seq, /alt PASS[\s\S]*else FAIL[\s\S]*fresh implementer as fixer[\s\S]*end/);
-  assert.match(text.how, /about 905 tokens per session/);
+  assert.match(seq, /all acceptance tests[\s\S]*loop each slice[\s\S]*mode feature[\s\S]*alt PASS[\s\S]*else FAIL[\s\S]*resume the same implementer: fix all findings in one pass[\s\S]*end/);
+  assert.match(text.how, /about 890 tokens per session/);
 });
 
 test('CONTRIBUTING: issue first for big changes, tests for behaviour, ADRs, eval cost, no private data', () => {

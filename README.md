@@ -224,7 +224,7 @@ If you already have your own safety hooks, switch the copy off: add `"HOLD_MY_DE
 to the `env` section of the same file.
 
 ## Go deeper
-- [How it works](docs/how-it-works.md): every skill, helper and hook, one task step by step, and how it
+- [How it works](docs/how-it-works.md): every skill, helper and hook, one feature step by step, and how it
   saves context and usage.
 - [Decision records](docs/adr/README.md): why it works the way it does.
 - The exact rules: [lifecycle](guides/lifecycle.md), [files and write rights](guides/artifacts.md),
