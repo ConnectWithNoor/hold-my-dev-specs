@@ -24,10 +24,16 @@ const PERMISSION_FILES = ['.claude/settings.json', '.claude/settings.local.json'
 const GUARDED = ['.claude/**', '.mcp.json', '**/CLAUDE.md', '.git/**'];
 
 // Own report names per helper, inside the active feature's reports/ folder.
+// None may start with report / summary / findings / analysis: Claude Code itself refuses a helper's Write
+// of such a .md name ("Subagents should return findings as text"), whatever the hooks say.
 const REPORTS = {
-  implementer: /^T\d{2,}-impl\.md$/,
-  'test-author': /^T\d{2,}-tests\.md$/,
-  verifier: /^T\d{2,}-verify-\d+(-[a-z][a-z0-9-]*)?\.md$/, // optional lens: T01-verify-1-security.md
+  // per task, and per fix round (the resumed builder fixes all findings in one pass)
+  implementer: /^T\d{2,}-(impl|fix-\d+)\.md$/,
+  // per task, or one run for the whole feature (standard / high-risk: all acceptance tests up front)
+  'test-author': /^(T\d{2,}-)?tests\.md$/,
+  // per task (optional lens: T01-verify-1-security.md), for the whole feature (verify-1.md), the plan
+  // review before approval (high-risk), and the convergence / final check over the feature
+  verifier: /^((T\d{2,}-)?verify-\d+(-[a-z][a-z0-9-]*)?|plan-review|convergence|final-check)\.md$/,
   explorer: /^explore-[a-z0-9][a-z0-9-]*\.md$/,
   shipper: /^ship\.md$/,
 };

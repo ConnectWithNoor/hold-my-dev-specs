@@ -93,7 +93,7 @@ for (const file of files) {
       const named = [...body.matchAll(/specs\/<feature>\/reports\/([^`\s]+)/g)].map((x) => x[1]);
       assert.ok(named.length > 0, 'report path mentioned');
       for (const n of named) {
-        const example = n.replace('<task>', 'T01').replace('<round>', '2').replace('<topic>', 'auth-flow').replace('<lens>', 'security');
+        const example = n.replace('<task>', 'T01').replace('<round>', '2').replace('<n>', '1').replace('<topic>', 'auth-flow').replace('<lens>', 'security');
         assert.match(example, REPORTS[name], n);
       }
     });

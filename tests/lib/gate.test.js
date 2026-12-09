@@ -316,6 +316,40 @@ test('verifier, explorer, shipper: own report only', () => {
   assert.equal(bash(root, 'npm test', H('verifier')), undefined);
 });
 
+test('v0.2 report names: fix rounds, feature-level tests and verification, plan review, convergence, final check', () => {
+  const root = makeProject({ ledger: ledgerText(APPROVED) });
+  const own = {
+    implementer: ['T04-fix-1.md', 'T01-fix-2.md', 'T01-impl.md'],
+    'test-author': ['tests.md', 'T01-tests.md'],
+    verifier: ['verify-1.md', 'verify-2-security.md', 'plan-review.md', 'convergence.md', 'final-check.md', 'T01-verify-1.md'],
+  };
+  for (const [who, names] of Object.entries(own)) {
+    for (const name of names) {
+      assert.equal(write(root, `${REPORTS}/${name}`, H(who)), undefined, `${who} ${name}`);
+      assert.equal(bash(root, `cat > ${REPORTS}/${name} <<'EOF'\nverdict\nEOF`, H(who)), undefined, `${who} ${name} via heredoc`);
+      for (const other of Object.keys(own).filter((o) => o !== who)) {
+        if (!own[other].includes(name)) assert.ok(denied(write(root, `${REPORTS}/${name}`, H(other))), `${other} may not write ${name}`);
+      }
+    }
+  }
+  for (const name of ['T04-fix-x.md', 'fix-1.md', 'T01-tests-2.md', 'verify.md', 'convergence-1.md', 'notes.md']) {
+    for (const who of Object.keys(own)) assert.ok(denied(write(root, `${REPORTS}/${name}`, H(who))), `${who} ${name}`);
+  }
+});
+
+test('v0.2 no allowed report name trips Claude Code\'s own refusal of helper "report" files', () => {
+  // Claude Code 2.1.332 refuses a subagent's Write of /^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i.
+  const builtIn = /^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i;
+  const { REPORTS: patterns } = require('../../hooks/scripts/lib/gate');
+  for (const name of ['report.md', 'summary-1.md', 'findings.md', 'analysis-T01.md']) {
+    assert.ok(!Object.values(patterns).some((re) => re.test(name)), name);
+    assert.match(name, builtIn);
+  }
+  for (const name of ['T01-impl.md', 'T04-fix-1.md', 'tests.md', 'verify-1.md', 'plan-review.md', 'convergence.md', 'final-check.md', 'explore-auth.md', 'ship.md']) {
+    assert.doesNotMatch(name, builtIn, name);
+  }
+});
+
 test('S8: helpers may create the active reports/ folder, never delete it or create others', () => {
   const root = makeProject({ ledger: ledgerText(APPROVED) });
   for (const who of ['test-author', 'verifier', 'explorer', 'shipper', 'implementer']) {
