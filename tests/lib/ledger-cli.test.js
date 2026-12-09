@@ -87,6 +87,44 @@ test('metrics: one line per task with all four numbers; off in the settings → 
   assert.equal(ledgerOf(off), before);
 });
 
+test('task: adds a row (table created if missing), then updates it in place, with a log line each time', () => {
+  const root = makeProject({ ledger: ledgerText({ stage: 'build' }) });
+  let r = run(root, 'task', 'T01', 'status=in-progress');
+  assert.equal(r.code, 0, r.err);
+  assert.match(ledgerOf(root), /## Tasks\n\| Task \| Status \| Round \| Report \|\n\|---\|---\|---\|---\|\n\| T01 \| in-progress \| 0 \| — \|\n\n## Log/);
+  assert.match(ledgerOf(root), /- 2026-12-09T10:11:12Z — T01: in-progress\n$/);
+  run(root, 'task', 'T02', 'status=todo');
+  r = run(root, 'task', 'T01', 'status=verifying', 'round=1', 'report=reports/T01-impl.md');
+  assert.equal(r.code, 0, r.err);
+  run(root, 'task', 'T01', 'status=verified');
+  const text = ledgerOf(root);
+  assert.match(text, /\| T01 \| verified \| 1 \| reports\/T01-impl\.md \|\n\| T02 \| todo \| 0 \| — \|\n/);
+  assert.equal(text.match(/^\| T01 /gm).length, 1);
+  assert.match(text, /— T01: verifying, round 1, reports\/T01-impl\.md\n- 2026-12-09T10:11:12Z — T01: verified\n$/);
+});
+
+test('task: the workflow-state note reads the row the script wrote', () => {
+  const { stateNote } = require('../../hooks/scripts/lib/workflow-state');
+  const root = makeProject({ ledger: ledgerText({ stage: 'build', active_task: 'T01', spec_approved: T0, plan_approved: T0 }) });
+  run(root, 'task', 'T01', 'status=fixing', 'round=2');
+  const note = stateNote({ cwd: root, prompt: 'hi' }, { CLAUDE_PROJECT_DIR: root });
+  assert.match(note, /task T01 · fixing · round 2/);
+});
+
+test('task: refuses a bad id, status, round or report, a missing Tasks section and a done feature', () => {
+  const root = makeProject({ ledger: ledgerText({ stage: 'build' }) });
+  const before = ledgerOf(root);
+  for (const args of [['task'], ['task', 'all', 'status=todo'], ['task', 'T01'], ['task', 'T01', 'status=great'],
+    ['task', 'T01', 'status=todo', 'round=x'], ['task', 'T01', 'status=todo', 'report=a|b'], ['task', 'T01', 'status=todo', 'owner=me']]) {
+    assert.equal(run(root, ...args).code, 1, args.join(' '));
+  }
+  assert.equal(ledgerOf(root), before);
+  const noTable = makeProject({ ledger: ledgerText().replace('## Tasks\n\n', '') });
+  assert.match(run(noTable, 'task', 'T01', 'status=todo').err, /no "## Tasks" section/);
+  const done = makeProject({ ledger: ledgerText({ stage: 'done' }) });
+  assert.match(run(done, 'task', 'T01', 'status=todo').err, /stays done/);
+});
+
 test('start: files already changed are recorded as preexisting_changes; the feature\'s own files are not', () => {
   const root = makeProject();
   if (git(root, 'init', '-q').status !== 0) return;
@@ -145,7 +183,7 @@ test('the hooks let the master run the script (no deny, no prompt), also from th
   const root = makeProject({ ledger: ledgerText({ stage: 'build' }) });
   for (const plugin of ['/home/u/.claude/plugins/cache/connectwithnoor/hold-my-dev-specs/0.2.0', path.join(__dirname, '../..')]) {
     for (const cmd of [`node "${plugin}/scripts/ledger.js" log "T01 verified"`, `node "${plugin}/scripts/ledger.js" set stage=validate active_task=none`,
-      `node "${plugin}/scripts/ledger.js" metrics T01 runs=3 minutes=9 tokens=120000 prompts=0`, `node "${plugin}/scripts/ledger.js" start`]) {
+      `node "${plugin}/scripts/ledger.js" task T01 status=verified round=1 report=reports/T01-verify-1.md`, `node "${plugin}/scripts/ledger.js" metrics T01 runs=3 minutes=9 tokens=120000 prompts=0`, `node "${plugin}/scripts/ledger.js" start`]) {
       const out = decide({ hook_event_name: 'PreToolUse', cwd: root, tool_name: 'Bash', tool_input: { command: cmd } }, { CLAUDE_PROJECT_DIR: root });
       assert.equal(out, undefined, cmd);
     }
