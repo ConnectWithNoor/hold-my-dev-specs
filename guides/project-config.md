@@ -9,7 +9,7 @@ While it is unfinished or broken, only the master may repair it (or anything els
 
 | Field | Meaning | Suggested at setup |
 |---|---|---|
-| `schemaVersion` | Format version of this file | `1` (fixed) |
+| `schemaVersion` | Format version of this file. `2` adds the optional keys marked "v2" below (missing or `null` = the default); version `1` files stay valid and get the same defaults | `2` (fixed) |
 | `profile` | Hook strictness: `minimal` · `standard` · `strict` (see "Profiles" below) | `standard` |
 | `disabledHooks` | Single hooks switched off: `plan-gate` · `verifier-integrity` · `safety` · `context-manifest` · `workflow-state` · `stop-checks` | `[]` |
 | `models.strongest` | Model for verifier, test author, spec-miner | asked, no suggestion |
@@ -22,8 +22,16 @@ While it is unfinished or broken, only the master may repair it (or anything els
 | `verification.tools` | Plugins / MCP servers / CLIs granted for validation | asked |
 | `verification.passThreshold` | Weighted rubric score needed to pass (1–10) | `7` |
 | `verification.lenses` | Extra review angles: `silent-failure` · `security` | asked |
+| `verification.browserBudget` | v2. Time box for browser checks per lane: `{ "tiny": { "minutes": 5, "toolCalls": 20 }, "standard": { … 15, 60 }, "high-risk": { … 25, 100 } }`; a file may set only what differs | the defaults |
 | `verification.highRiskAreas` | Paths that get a separate specialist reviewer: when a task changes one, the master also starts one verifier in lens mode per active lens, and the task passes only if all of them pass | asked |
-| `fixLoop.maxRounds` | Verifier ↔ fixer rounds before asking the user | `3` |
+| `fixLoop.maxRounds` | Verifier ↔ fixer rounds before asking the user. v2: optional, default `2` (required in version 1) | `2` |
+| `parallel` | v2. Build independent slices side by side (`true`) or one after another | `false` |
+| `metrics` | v2. One metrics line per task in the ledger (helper runs, minutes, tokens, prompts) | `true` |
+| `readiness.databaseCheck` | v2. `{ "command", "productionPattern" }`: a command that prints which database / environment local services use, and a regular expression (case-insensitive) that means production; `env-check` runs it before any check that touches data and stops on a match. `null` = not set up | asked |
+| `readiness.browserCommand` | v2. The exact command of the browser tool, tested once at setup. `null` = none | asked |
+| `readiness.seedCommand` | v2. Command that fills the local database with sample data for checks. `null` = none | asked |
+| `readiness.loginState` | v2. Path to a saved login state file the user creates once (e.g. a browser storage-state file), so helpers can open staff pages. **Never a password.** `null` = none | asked |
+| `readiness.frontendTests` | v2. Command of the web / admin test runner. `null` = none | asked |
 | `contextManifest.maxFileBytes` / `maxTotalBytes` | Caps for pasted files | `32768` / `131072` |
 | `workflowState.skipKeyword` | Word that hides the per-turn status note | `#nostate` |
 | `ship.manualReview` | Where the user checks the result: `local` · `staging` | asked |

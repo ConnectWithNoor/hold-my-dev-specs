@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "profile": null,
   "disabledHooks": null,
   "models": { "strongest": null, "mid": null },
@@ -10,9 +10,19 @@
     "tools": null,
     "passThreshold": null,
     "lenses": null,
-    "highRiskAreas": null
+    "highRiskAreas": null,
+    "browserBudget": null
   },
   "fixLoop": { "maxRounds": null },
+  "parallel": null,
+  "metrics": null,
+  "readiness": {
+    "databaseCheck": null,
+    "browserCommand": null,
+    "seedCommand": null,
+    "loginState": null,
+    "frontendTests": null
+  },
   "contextManifest": { "maxFileBytes": null, "maxTotalBytes": null },
   "workflowState": { "skipKeyword": null },
   "ship": { "manualReview": null, "deploy": null, "monitor": null },
