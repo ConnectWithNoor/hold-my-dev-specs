@@ -65,8 +65,8 @@ confirmation. Then:
    `.claude/settings.local.json`) without committing to the main branch directly: create `chore/setup`
    from the main branch, commit (`chore(setup): add hold-my-dev-specs settings`, no AI attribution lines),
    then merge it into the main branch as `git.merge` says (`local`: fast-forward; `pr`: ask the user
-   before opening a pull request). Tell the user first that the merge may ask for permission once if
-   their own safety rules guard the main branch; that is expected. Ask the user first if the repo isn't
+   before opening a pull request). Tell the user first that the merge may ask for permission once (the
+   safety copy, or their own safety rules, guard the main branch); that is expected. Ask the user first if the repo isn't
    a git repository or has uncommitted work.
 5. Check: the next message's workflow-state note must not say "settings are unfinished / broken".
 

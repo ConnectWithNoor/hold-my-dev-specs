@@ -65,9 +65,18 @@ settings file:
   shell. Also when wrapped in `sh -c`, `sudo`, subshells.
 - **Ask first → permission prompt**, with a note on what Claude should have told the user (what changes,
   how to undo it, which instruction led here): pushing, GitHub changes, publishing, deploying, copying to
-  other machines, sending data or email, git actions that can lose work, database deletes and migrations,
-  deleting files, `sudo`, `chmod 777`, system and package installs, changing Claude configuration,
-  committing directly on main/master.
+  other machines, sending data to another machine or email, git actions that can lose work
+  (`reset --hard`, `clean -f`, `stash drop` / `clear`, branch delete, history rewrites, `git checkout .`
+  or a pattern), database deletes and migrations, deleting files outside the project, `sudo`,
+  `chmod 777`, system and package installs, changing Claude configuration, committing or merging on
+  main/master.
+- **No prompt for local, recoverable work** on a feature branch (any branch but `main` / `master`):
+  `rm` of files or folders inside the project (not the project folder itself or `.git`), `rm` inside
+  Claude's scratchpad (`/tmp/claude-<uid>/…`, on any branch), `git stash` (save, apply, pop, list,
+  show), `git checkout -- <file>` and `git restore <file>`, `curl` that sends data only to `localhost`,
+  `127.0.0.1`, `0.0.0.0` or `[::1]`, and read-only commands (`ls`, `cat`, `grep`, `git diff`, …) that
+  only name Claude configuration files. On main/master the same `rm`, stash and checkout actions ask.
+  git's global options (`git -C <dir> …`) are seen through: the check reads the real subcommand.
 - Secret **reads** (Read / Grep) are checked in the read hook, which never blocks because of its own
   error: a broken script must not stop every read in every session. Grep is also denied when its `glob`
   names secret files (e.g. `.env*`), but a Grep over a whole folder can still reach them. For a hard

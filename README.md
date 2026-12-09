@@ -178,8 +178,13 @@ How strict the plugin is, chosen at setup (details: [guides/project-config.md](g
 - **Project commands such as `npm test`** ask every time in `acceptEdits` mode. Setup offers allow
   rules so they run without asking, either shared with the team or just for you. It also warns when a
   builder could change what an allowed command runs (for example `package.json` isn't protected).
-- **Merging into the main branch** may ask once if your own safety rules guard it. That is expected,
-  not an error. Commits may also ask, unless you allow `git commit`.
+- **Merging into the main branch** may ask once: the safety copy asks, and so may your own safety
+  rules. That is expected, not an error. Commits may also ask, unless you allow `git commit`.
+- **The safety copy asks only for actions that are hard to undo or leave your machine:** push, pull
+  requests, deploys, package installs, commits and merges on `main` / `master`, deletes outside the
+  project, changes to Claude settings. Local, recoverable work on a feature branch runs without a
+  prompt: deleting project or scratchpad files, `git stash`, `git checkout -- <file>`, `curl` to
+  `localhost`, and read-only looks at Claude's settings files.
 
 ## What the protections can and can't do
 The plugin's checks stop careless mistakes, such as a helper editing tests or code changing before you
@@ -189,7 +194,8 @@ approved the plan. They are **best-effort, not airtight**:
   seen by text checks either, and neither can some rarer in-place edits (`awk -i inplace`,
   `find … -exec sed -i …`).
 - Helpers can't run `git stash`, `reset --hard`, `merge`, `cherry-pick`, `revert` or change branches,
-  but the main agent can; the safety rules ask before the ones that can lose work.
+  but the main agent can; the safety rules ask before the ones that can lose work (on a feature
+  branch, `git stash` and `git checkout -- <file>` run without asking).
 - An approval is recorded from the message text alone. A prompt that the main agent sends itself (a
   scheduled or repeated prompt) reaches the same check; the ✅ line shows when anything was recorded.
 - A Grep over a whole folder can still read secret files; Claude Code's deny rules below are the real

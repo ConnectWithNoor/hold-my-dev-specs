@@ -23,3 +23,4 @@ from. Those notes were not published.
 | [0014](0014-permission-prompts-and-allow-rules.md) | Fewer permission prompts, without weakening the checks |
 | [0015](0015-how-the-plugin-is-tested.md) | How the plugin itself is tested |
 | [0016](0016-packaging-and-releases.md) | Packaging, license and releases |
+| [0017](0017-ask-only-for-hard-to-undo-actions.md) | The safety copy asks only for actions that are hard to undo or leave the machine |

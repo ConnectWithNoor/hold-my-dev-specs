@@ -1,6 +1,8 @@
 'use strict';
 // Safety copy (profile standard / strict): the Never do / Ask first rules, for users without their own
 // safety hooks. Never do → deny. Ask first → ask, with a note on what the user should have been told.
+// Local, recoverable actions inside the project on a feature branch, or in Claude's scratchpad, run
+// without asking (ADR-0017); what leaves the machine, touches main/master or can't be undone still asks.
 // Same rules, patterns and wording as the author's personal safety hook, so the two don't drift
 // (test cases: tests/lib/safety.test.js). Off when HOLD_MY_DEV_SPECS_SAFETY=off, in the minimal profile,
 // or when "safety" is in disabledHooks; inert in projects without the settings file.
@@ -104,6 +106,68 @@ function git(args, cwd) {
   }
 }
 
+// ---------- Git and project context ----------
+
+// git's global options, which may come before the subcommand: git -C <dir> -c k=v --no-pager … <sub>.
+const GIT_WORD = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
+const GIT_OPT = String.raw`(?:-[Cc]\s+${GIT_WORD}|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=\S+|\s+${GIT_WORD})|--exec-path(?:=\S+)?|--(?:no-pager|paginate|bare|no-replace-objects|no-lazy-fetch|no-optional-locks|no-advice|literal-pathspecs|glob-pathspecs|noglob-pathspecs|icase-pathspecs)|-[pP])`;
+const GIT_PREFIX_RE = new RegExp(String.raw`\bgit((?:\s+${GIT_OPT})+)(?=\s)`, 'g');
+
+// The command with git's global options removed, so "git -C x push" reads as "git push".
+const stripGitOptions = (cmd) => cmd.replace(GIT_PREFIX_RE, 'git');
+
+// Every folder a "git -C <dir>" in the command moves into (resolved from cwd).
+function gitDirs(cmd, cwd) {
+  const dirs = [];
+  for (const m of cmd.matchAll(GIT_PREFIX_RE)) {
+    let dir = cwd;
+    let found = false;
+    for (const o of m[1].matchAll(new RegExp(String.raw`(?:^|\s)-C\s+(${GIT_WORD})`, 'g'))) {
+      dir = resolveFrom(dir, stripQuotes(o[1]));
+      found = true;
+    }
+    if (found) dirs.push(dir);
+  }
+  return dirs;
+}
+
+const MAIN_RE = /^(main|master)$/;
+const headOf = (dir) => git(['rev-parse', '--abbrev-ref', 'HEAD'], dir).trim();
+const onMainIn = (cwd, dirs) => [cwd, ...dirs].some((d) => MAIN_RE.test(headOf(d)));
+
+function realResolve(p) {
+  try { return fs.realpathSync(p); } catch { /* not there (yet) */ }
+  try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch { return p; }
+}
+
+// The current project = the git root of cwd. "Feature context" = inside it, on a named branch that is
+// not main/master (also for every "git -C" folder). Only there do local, recoverable actions run unasked.
+function projectRootOf(cwd) {
+  const top = git(['rev-parse', '--show-toplevel'], cwd).trim();
+  return top ? realResolve(top) : '';
+}
+
+function onFeatureBranch(dir) {
+  const b = git(['symbolic-ref', '-q', '--short', 'HEAD'], dir).trim();
+  return Boolean(b) && !MAIN_RE.test(b);
+}
+
+function featureContext(cwd, dirs = []) {
+  const root = projectRootOf(cwd);
+  if (!root) return false;
+  if (!dirs.every((d) => isInside(realResolve(d), root))) return false;
+  return [cwd, ...dirs].every(onFeatureBranch);
+}
+
+// Claude's scratchpad: /tmp/claude-<uid>/… (strictly inside it).
+function inScratchpad(p) {
+  if (typeof process.getuid !== 'function') return false;
+  const base = path.join('/tmp', `claude-${process.getuid()}`);
+  const bases = [base, realResolve(base)];
+  const strictly = (x) => bases.some((b) => isInside(x, b) && x !== b);
+  return strictly(p) && strictly(realResolve(p));
+}
+
 // ---------- Bash: Never do ----------
 
 function checkRemotePipe(cmd) {
@@ -128,28 +192,64 @@ function checkDiskWipe(cmd) {
 
 const stripQuotes = (t) => t.replace(/^['"]|['"]$/g, '');
 
+// Drops shell redirections (> x, 2>/dev/null, &>> log, < in) from an argument list.
+function withoutRedirections(tokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (/^(\d*|&)(>>?|<)$/.test(t)) { i++; continue; }
+    if (/^(\d*|&)(>>?|<)./.test(t)) continue;
+    out.push(t);
+  }
+  return out;
+}
+
+// A delete that is local and recoverable: inside Claude's scratchpad, or inside the current project
+// (not the project folder itself, not .git, not a bare "*" at its top) while on a feature branch.
+function isLocalDelete(t, cwd, ctx) {
+  const p = expandHome(t);
+  if (/[$`{}()!\\]/.test(p)) return false; // variables, substitutions, brace expansion: can't tell
+  const resolved = resolveFrom(cwd, p);
+  if (inScratchpad(resolved)) return true;
+  if (ctx.cd) return false; // a cd earlier in the command: cwd is no longer known
+  if (ctx.root === undefined) ctx.root = featureContext(cwd) ? projectRootOf(cwd) : '';
+  if (!ctx.root) return false;
+  const real = realResolve(resolved);
+  if (real === ctx.root || !isInside(real, ctx.root) || !isInside(resolved, ctx.root)) return false;
+  if (isInside(real, path.join(ctx.root, '.git'))) return false;
+  if (/^[*?.[\]]+$/.test(path.basename(p)) && /[*?[]/.test(p) && path.dirname(real) === ctx.root) return false;
+  return true;
+}
+
 // Finds every rm invocation (also inside sh -c, sudo, subshells, xargs) and classifies it.
+// Local, recoverable deletes (see isLocalDelete) don't ask; everything else asks or is denied.
 function checkRm(cmd, cwd) {
   const re = /(?:^|[\s;&|(`'"]|\$\()rm\s+([^;&|)`\n]*)/g;
   let m;
   let sawRm = false;
+  let allLocal = true;
+  const ctx = { cd: /(^|[\s;&|(`'"])(cd|pushd)(\s|$)|\benv\s+(-C|--chdir)\b/.test(cmd) };
   while ((m = re.exec(cmd)) !== null) {
     sawRm = true;
-    const tokens = m[1].trim().split(/\s+/).map(stripQuotes).filter(Boolean);
+    const tokens = withoutRedirections(m[1].trim().split(/\s+/).map(stripQuotes).filter(Boolean));
     const flags = tokens.filter((t) => t.startsWith('-'));
     const targets = tokens.filter((t) => !t.startsWith('-'));
     const recursive = flags.some((f) => f === '--recursive' || /^-[a-zA-Z]*[rR]/.test(f));
     if (flags.includes('--no-preserve-root')) return { deny: 'Never do: rm with --no-preserve-root.' };
-    if (!recursive) continue;
-    for (const t of targets) {
-      if (/^\$(?!HOME\b|\{HOME\})/.test(t)) continue; // unknown variable -> falls to Ask first
-      const resolved = resolveFrom(cwd, t.replace(/\/\*$/, ''));
-      if (resolved === '/' || resolved === HOME || !isInside(resolved, cwd)) {
-        return { deny: `Never do: recursive delete outside the project (${t}).` };
+    if (recursive) {
+      for (const t of targets) {
+        if (/^\$(?!HOME\b|\{HOME\})/.test(t)) continue; // unknown variable -> falls to Ask first
+        const resolved = resolveFrom(cwd, t.replace(/\/\*$/, ''));
+        if (inScratchpad(resolved)) continue;
+        if (resolved === '/' || resolved === HOME || !isInside(resolved, cwd)) {
+          return { deny: `Never do: recursive delete outside the project (${t}).` };
+        }
       }
     }
+    if (!targets.length || !targets.every((t) => isLocalDelete(t, cwd, ctx))) allLocal = false;
   }
-  return sawRm ? { ask: 'Ask first: deleting files.' } : null;
+  if (!sawRm || allLocal) return null;
+  return { ask: 'Ask first: deleting files.' };
 }
 
 const GIT_LOSE_WORK = 'Ask first: git action that can lose work or rewrite history.';
@@ -172,37 +272,95 @@ function checkNpx(cmd, cwd) {
   return null;
 }
 
-// Changing Claude configuration — except git commands that only stage, commit or show it.
+// Changing Claude configuration — except commands that only read it, and git commands that only
+// stage, commit or show it (also after git's global options: git -C <dir> diff …).
 const CLAUDE_CONFIG_RE = /(~|\$HOME|\/home\/[^\/\s]+)\/\.claude\/(settings|hooks|CLAUDE\.md|guides|agents|skills)|(^|[\s'"])\.claude\/(settings|hooks|agents|skills)/;
+const GIT_READ_RE = new RegExp(String.raw`^\s*git(?:\s+${GIT_OPT})*\s+(add|commit|diff|log|show|status|blame|ls-files|ls-tree|shortlog|rev-parse)(?=\s|$)`);
+const READ_ONLY_RE = /^\s*(ls|cat|head|tail|grep|egrep|fgrep|rg|wc|stat|diff|find|file|du|tree|readlink|realpath|cmp|md5sum|sha\d+sum)(?=\s|$)/;
+
+// One part of a command (between ; && || |) that only reads: a read-only tool, no command or process
+// substitution, no redirection except to /dev/null, no find -delete / -exec, no rg --pre.
+function isReadOnlyPart(part) {
+  if (!READ_ONLY_RE.test(part)) return false;
+  if (/\$\(|`|<\(|>\(/.test(part)) return false;
+  const rest = part.replace(/(\d*|&)>>?\s*\/dev\/null\b|\d*>&\d/g, '');
+  if (/>/.test(rest)) return false;
+  if (/^\s*find\b/.test(part) && /\s-(delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b/.test(part)) return false;
+  if (/^\s*rg\b/.test(part) && /\s--pre\b/.test(part)) return false;
+  return true;
+}
+
 function checkClaudeConfig(cmd) {
   for (const part of cmd.split(/&&|\|\||[;|\n]/)) {
-    if (/^\s*git\s+(add|commit|diff|log|show|status)\b/.test(part)) continue;
+    if (GIT_READ_RE.test(part) || isReadOnlyPart(part)) continue;
     if (CLAUDE_CONFIG_RE.test(part)) return { ask: 'Ask first: changing Claude configuration.' };
   }
   return null;
 }
 
-// `git checkout <path>` throws away uncommitted changes to that path, with or without `--`.
-// Asks when an argument is `--`, `.`, a pathspec pattern, or an existing file or folder (from cwd);
-// a branch switch (or a new branch from -b / -B / --orphan) stays allowed.
-function checkCheckout(cmd, cwd) {
-  const re = /\bgit\s+checkout\b([^;&|)`\n]*)/g;
-  let m;
-  while ((m = re.exec(cmd)) !== null) {
-    const tokens = m[1].trim().split(/\s+/).map(stripQuotes).filter(Boolean);
-    for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i];
-      if (['-b', '-B', '--orphan'].includes(t)) { i++; continue; }
-      if (t === '--' || t === '.' || /[*?[]/.test(t)) return { ask: GIT_LOSE_WORK };
-      if (t.startsWith('-')) continue;
-      if (fs.existsSync(resolveFrom(cwd, t))) return { ask: GIT_LOSE_WORK };
-    }
-  }
-  return null;
+// A pathspec that throws away the whole tree: ".", a pattern, ":/…" magic, or the project root (or above).
+function isWholeTreePath(t, cwd, dirs) {
+  if (t === '.' || /[*?[]/.test(t) || t.startsWith(':')) return true;
+  const root = projectRootOf(cwd);
+  return [cwd, ...dirs].some((d) => {
+    const r = realResolve(resolveFrom(d, t));
+    return root && (r === root || !isInside(r, root));
+  });
 }
 
-function checkPush(cmd, cwd) {
-  const segs = cmd.split(/&&|\|\||;|\n|\|/).filter((s) => /\bgit\b.*\bpush\b/.test(s));
+// `git checkout <path>` throws away uncommitted changes to that path, with or without `--`.
+// `.`, a pathspec pattern or the whole tree always asks. A file or folder (an argument after `--`, or
+// an existing path from cwd or the -C folder) asks only outside the feature context (main/master, or
+// outside the project). A branch switch (or a new branch from -b / -B / --orphan) stays allowed.
+// `cmd` has git's global options removed; `dirs` are the -C folders.
+function checkCheckout(cmd, cwd, dirs = []) {
+  const re = /\bgit\s+checkout\b([^;&|)`\n]*)/g;
+  let m;
+  let paths = false;
+  while ((m = re.exec(cmd)) !== null) {
+    const tokens = m[1].trim().split(/\s+/).map(stripQuotes).filter(Boolean);
+    let afterDashes = false;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (!afterDashes && ['-b', '-B', '--orphan'].includes(t)) { i++; continue; }
+      if (!afterDashes && t === '--') { afterDashes = true; paths = true; continue; }
+      if (t === '.' || /[*?[]/.test(t) || (afterDashes && isWholeTreePath(t, cwd, dirs))) return { ask: GIT_LOSE_WORK };
+      if (!afterDashes && t.startsWith('-')) continue;
+      if (afterDashes || [cwd, ...dirs].some((d) => fs.existsSync(resolveFrom(d, t)))) {
+        if (isWholeTreePath(t, cwd, dirs)) return { ask: GIT_LOSE_WORK };
+        paths = true;
+      }
+    }
+  }
+  return paths && !featureContext(cwd, dirs) ? { ask: GIT_LOSE_WORK } : null;
+}
+
+// `git restore <file>` (working tree) and `git stash` (push / save / apply / pop / branch): local and
+// recoverable enough to run unasked in the feature context; elsewhere they ask. `git restore --staged`
+// only unstages; `git stash list | show` only read; `stash drop | clear` always ask (ASK_RULES).
+function checkRestoreStash(cmd, cwd, dirs = []) {
+  let needsFeature = false;
+  for (const m of cmd.matchAll(/\bgit\s+restore\b([^;&|)`\n]*)/g)) {
+    const tokens = m[1].trim().split(/\s+/).map(stripQuotes).filter(Boolean);
+    if (tokens[0] === '--staged') continue;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (['-s', '--source', '--pathspec-from-file'].includes(t)) { i++; continue; }
+      if (t.startsWith('--pathspec-from-file')) return { ask: GIT_LOSE_WORK };
+      if (t.startsWith('-')) continue;
+      if (isWholeTreePath(t, cwd, dirs)) return { ask: GIT_LOSE_WORK };
+    }
+    needsFeature = true;
+  }
+  for (const m of cmd.matchAll(/\bgit\s+stash\b(?!-)\s*(\S*)/g)) {
+    if (!['list', 'show', 'create', 'store', 'drop', 'clear'].includes(stripQuotes(m[1]))) needsFeature = true;
+  }
+  return needsFeature && !featureContext(cwd, dirs) ? { ask: GIT_LOSE_WORK } : null;
+}
+
+// `cmd` has git's global options removed; `dirs` are the -C folders.
+function checkPush(cmd, cwd, dirs = []) {
+  const segs = cmd.split(/&&|\|\||;|\n|\|/).filter((s) => /\bgit\b.*\bpush\b/.test(s) && !/\bgit\s+stash\s+push\b/.test(s));
   if (!segs.length) return null;
   for (const s of segs) {
     const force = /\s(--force(-with-lease)?(=\S+)?|-[a-zA-Z]*f[a-zA-Z]*|--mirror)(\s|$)/.test(s) || /\s\+\S+/.test(s);
@@ -210,7 +368,7 @@ function checkPush(cmd, cwd) {
     const namesMain = /\b(main|master)\b/.test(s);
     const afterPush = s.split(/\bpush\b/)[1] || '';
     const hasRefspec = afterPush.trim().split(/\s+/).filter((t) => t && !t.startsWith('-')).length >= 2;
-    const onMain = !hasRefspec && /^(main|master)$/.test(git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim());
+    const onMain = !hasRefspec && onMainIn(cwd, dirs);
     if (deletesMain || (force && (namesMain || onMain))) {
       return { deny: 'Never do: force-push to, or delete, main/master (rewrites shared history).' };
     }
@@ -218,8 +376,17 @@ function checkPush(cmd, cwd) {
   return { ask: 'Ask first: pushing to a remote (leaves this machine).' };
 }
 
-function checkCommitSecrets(cmd, cwd) {
+// `cmd` has git's global options removed; the commit is checked in cwd and in every -C folder.
+function checkCommitSecrets(cmd, cwd, dirs = []) {
   if (!/\bgit\b[^;&|\n]*\bcommit\b/.test(cmd)) return null;
+  for (const dir of [...new Set([cwd, ...dirs])]) {
+    const r = commitSecretsIn(cmd, dir);
+    if (r) return r;
+  }
+  return null;
+}
+
+function commitSecretsIn(cmd, cwd) {
   const all = /\bcommit\b[^;&|\n]*\s(-a|--all|-[a-zA-Z]*a[a-zA-Z]*)(\s|$)/.test(cmd);
   const addsToo = /\bgit\b[^;&|\n]*\badd\b/.test(cmd);
   const names = git(['diff', '--cached', '--name-only'], cwd).split('\n');
@@ -249,15 +416,54 @@ function checkCommitSecrets(cmd, cwd) {
 
 // ---------- Bash: Ask first ----------
 
+// curl that sends data asks, unless every address it talks to is this machine (localhost, 127.0.0.1,
+// 0.0.0.0, [::1]). A proxy, --resolve / --connect-to or a config file (-K) could send it elsewhere: asks.
+const CURL_SENDS_RE = /\bcurl\b[^;&|\n]*\s(-X\s*(POST|PUT|PATCH|DELETE)|--data\b|-d\s|--data-\w+|-F\s|--form\b|-T\s|--upload-file\b)/i;
+const LOCAL_URL_RE = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]\S*)?$/i;
+const CURL_VALUE_SHORT = 'AbcCdDeEFHmorQtTuUwXyYz';
+const CURL_VALUE_LONG = /^--(data(-\w+)?|json|form(-string)?|header|proxy-header|request|output|dump-header|cookie(-jar)?|write-out|user(-agent)?|referer|upload-file|max-time|connect-timeout|retry(-delay|-max-time)?|range|cacert|capath|cert|key|cert-type|key-type|limit-rate|max-filesize|noproxy|oauth2-bearer|output-dir|trace(-ascii)?|stderr|interface|local-port|aws-sigv4|variable|expect100-timeout|keepalive-time|happy-eyeballs-timeout-ms)$/;
+const CURL_ELSEWHERE_RE = /^--(proxy|preproxy|resolve|connect-to|config|socks4a?|socks5(-hostname)?|url-query)(=|$)/;
+
+function shellWords(s) {
+  return (s.match(/(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+/g) || []).map((w) => w.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, '$1$2'));
+}
+
+function curlIsLocal(segment) {
+  const words = shellWords(segment.replace(/^[\s\S]*?\bcurl\b/, ''));
+  const urls = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === '--url') { urls.push(words[++i] || ''); continue; }
+    if (w.startsWith('--url=')) { urls.push(w.slice(6)); continue; }
+    if (CURL_ELSEWHERE_RE.test(w)) return false;
+    if (w.startsWith('--')) { if (CURL_VALUE_LONG.test(w)) i++; continue; }
+    if (w.startsWith('-') && w.length > 1) {
+      for (let k = 1; k < w.length; k++) {
+        if ('xK'.includes(w[k])) return false;
+        if (CURL_VALUE_SHORT.includes(w[k])) { if (k === w.length - 1) i++; break; }
+      }
+      continue;
+    }
+    if (/^(\d*|&)(>>?|<)/.test(w)) { if (/^(\d*|&)(>>?|<)$/.test(w)) i++; continue; }
+    urls.push(w);
+  }
+  return urls.length > 0 && urls.every((u) => LOCAL_URL_RE.test(u));
+}
+
+function checkCurl(cmd) {
+  for (const seg of cmd.split(/&&|\|\||;|\n|\|/)) {
+    if (CURL_SENDS_RE.test(seg) && !curlIsLocal(seg)) return { ask: 'Ask first: sending data to an online service.' };
+  }
+  return null;
+}
 
 const ASK_RULES = [
   [/\bgh\s+(pr\s+(create|merge|close|comment|review)|release\s+create|repo\s+(create|delete|edit)|issue\s+(create|comment|close)|gist\s+create|api\b)/, 'Ask first: GitHub action that changes something online.'],
   [/\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b|\bdocker\s+push\b/, 'Ask first: publishing a package or image.'],
   [/\b(vercel|netlify\s+deploy|fly\s+deploy|flyctl\s+deploy|railway\s+up|heroku\b|kubectl\s+(apply|delete|create|replace|rollout)|terraform\s+(apply|destroy)|pulumi\s+(up|destroy)|serverless\s+deploy|firebase\s+deploy|wrangler\s+(deploy|publish))\b/, 'Ask first: deploying or changing live infrastructure.'],
   [/\b(scp|sftp)\b|\brsync\b[^;&|\n]*\s\S+:/, 'Ask first: copying files to another machine.'],
-  [/\bcurl\b[^;&|\n]*\s(-X\s*(POST|PUT|PATCH|DELETE)|--data\b|-d\s|--data-\w+|-F\s|--form\b|-T\s|--upload-file\b)/i, 'Ask first: sending data to an online service.'],
   [/\b(sendmail|mailx?|mutt)\b/, 'Ask first: sending email.'],
-  [/\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|checkout\s+--\s|restore\s+(?!--staged)|stash\s+(drop|clear)|branch\s+-[dD]\b|filter-branch|filter-repo)/, GIT_LOSE_WORK],
+  [/\bgit\s+(reset\s+--hard|clean\s+-[a-zA-Z]*f|stash\s+(drop|clear)|branch\s+-[dD]\b|filter-branch|filter-repo)/, GIT_LOSE_WORK],
   [/\b(DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE?|DELETE\s+FROM)\b/i, 'Ask first: deleting database data.'],
   [/\b(prisma\s+migrate|alembic\s+(upgrade|downgrade)|db:migrate|manage\.py\s+migrate|knex\s+migrate|sequelize\s+db:migrate|flyway\s+migrate|dbmate\s+(up|down|migrate))\b/, 'Ask first: database migration.'],
   [/\bfind\b[^;&|\n]*\s(-delete|-exec\s+rm)\b/, 'Ask first: deleting files.'],
@@ -275,21 +481,27 @@ function analyzeBash(cmd, cwd) {
     const r = check(cmd);
     if (r) return { deny: r };
   }
+  // git checks read the command without git's global options, and look in every -C folder too.
+  const gcmd = stripGitOptions(cmd);
+  const dirs = gitDirs(cmd, cwd);
   const rm = checkRm(cmd, cwd);
   if (rm && rm.deny) return rm;
-  const push = checkPush(cmd, cwd);
+  const push = checkPush(gcmd, cwd, dirs);
   if (push && push.deny) return push;
-  const commit = checkCommitSecrets(cmd, cwd);
+  const commit = checkCommitSecrets(gcmd, cwd, dirs);
   if (commit) return commit;
-  if (/\bgit\b[^;&|\n]*\bcommit\b/.test(cmd) && /^(main|master)$/.test(git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd).trim())) {
+  if (/\bgit\b[^;&|\n]*\bcommit\b/.test(gcmd) && onMainIn(cwd, dirs)) {
     return { ask: 'Ask first: committing directly on main/master (work belongs on a feature branch).' };
+  }
+  if (/\bgit\s+merge\b(?!-)(?![^;&|\n]*\s--(abort|quit)\b)/.test(gcmd) && onMainIn(cwd, dirs)) {
+    return { ask: 'Ask first: merging into main/master (the production branch).' };
   }
   if (rm) return rm;
   if (push) return push;
-  const checkout = checkCheckout(cmd, cwd);
+  const checkout = checkCheckout(gcmd, cwd, dirs) || checkRestoreStash(gcmd, cwd, dirs);
   if (checkout) return checkout;
-  for (const [re, reason] of ASK_RULES) if (re.test(cmd)) return { ask: reason };
-  return checkNpx(cmd, cwd) || checkClaudeConfig(cmd);
+  for (const [re, reason] of ASK_RULES) if (re.test(cmd) || re.test(gcmd)) return { ask: reason };
+  return checkCurl(cmd) || checkNpx(cmd, cwd) || checkClaudeConfig(cmd);
 }
 
 // ---------- File tools ----------

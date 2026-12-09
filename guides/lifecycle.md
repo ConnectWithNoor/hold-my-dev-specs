@@ -137,8 +137,9 @@ steps to try it. Wait for a clear yes ("checked, OK to ship"). Problems → back
 analysis once it is fixed. The same goes for a bug found after shipping or by a later feature.
 
 ## 8. Ship
-Tell the user first that merging into the main branch may ask for permission once if their own safety
-rules guard it; that is expected, not an error. The "done" record is always committed on a branch,
+Tell the user first that merging into the main branch may ask for permission once (the plugin's safety
+copy asks for merges into main/master, and so may the user's own safety rules); that is expected, not an
+error. The "done" record is always committed on a branch,
 never directly on the main branch, so a fresh session can continue from the files.
 
 **Without `ship.deploy`:** on the feature branch, set `stage: done`, `active_task: none`, clear

