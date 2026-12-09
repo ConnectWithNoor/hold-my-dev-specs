@@ -38,6 +38,27 @@ for (const [name, text] of [
   test(`${name} → broken`, () => assert.equal(L.parseHeader(text).ok, false));
 }
 
+test('v0.2 lanes: tiny, standard, high-risk valid; old quick / full still valid and mapped', () => {
+  for (const lane of ['tiny', 'standard', 'high-risk', 'quick', 'full']) assert.equal(L.parseHeader(ledgerText({ lane })).ok, true, lane);
+  assert.equal(L.parseHeader(ledgerText({ lane: 'medium' })).ok, false);
+  const laneOf = (lane) => L.laneOf(L.parseHeader(ledgerText({ lane })).header);
+  assert.deepEqual(['tiny', 'standard', 'high-risk', 'quick', 'full'].map(laneOf), ['tiny', 'standard', 'high-risk', 'tiny', 'high-risk']);
+});
+
+test('v0.2 preexisting_changes: optional header key; setHeaderValues adds it at the end of the header', () => {
+  assert.equal(L.parseHeader(ledgerText()).header.preexisting_changes, undefined);
+  const after = L.setHeaderValues(ledgerText(), { preexisting_changes: '.claude/settings.json, src/a.js' });
+  const r = L.parseHeader(after);
+  assert.equal(r.ok, true);
+  assert.equal(r.header.preexisting_changes, '.claude/settings.json, src/a.js');
+  assert.match(after, /active_task: none\npreexisting_changes: \.claude\/settings\.json, src\/a\.js\n---\n# Ledger/);
+  const again = L.setHeaderValues(after, { preexisting_changes: 'none' });
+  assert.equal(again.match(/preexisting_changes/g).length, 1);
+  assert.throws(() => L.setHeaderValues(ledgerText(), { preexisting_changes: 'a\nb' }));
+  const crlf = L.setHeaderValues(ledgerText().replace(/\n/g, '\r\n'), { preexisting_changes: 'none' });
+  assert.equal(L.parseHeader(crlf).header.preexisting_changes, 'none');
+});
+
 test('gateOpen needs both approvals', () => {
   const h = (s, p) => L.parseHeader(ledgerText({ spec_approved: s, plan_approved: p })).header;
   assert.equal(L.gateOpen(h('no', 'no')), false);

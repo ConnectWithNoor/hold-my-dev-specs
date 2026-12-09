@@ -7,15 +7,25 @@ const { SPECS_DIR } = require('./project');
 const APPROVAL = /^(no|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)$/;
 const FEATURE = /^\d{3}-[a-z0-9][a-z0-9-]*$/;
 
+// Lanes by size and risk. Old v0.1 values stay readable: quick behaves like tiny, full like high-risk.
+const LANES = ['tiny', 'standard', 'high-risk'];
+const OLD_LANES = { quick: 'tiny', full: 'high-risk' };
+const laneOf = (header) => OLD_LANES[header.lane] || header.lane;
+
 const KEYS = {
   feature: (v) => FEATURE.test(v),
-  lane: (v) => ['full', 'quick'].includes(v),
+  lane: (v) => LANES.includes(v) || v in OLD_LANES,
   stage: (v) => ['spec', 'plan', 'tasks', 'build', 'validate', 'review', 'ship', 'done'].includes(v),
   awaiting: (v) => ['none', 'spec', 'plan', 'both'].includes(v),
   spec_approved: (v) => APPROVAL.test(v),
   plan_approved: (v) => APPROVAL.test(v),
   active_task: (v) => v === 'none' || /^T\d{2,}$/.test(v),
+  // Files already changed when the feature started (ledger script "start"): verifiers ignore them.
+  // "none" or project paths separated by ", ".
+  preexisting_changes: (v) => v.length > 0,
 };
+// Keys a header may leave out (older ledgers, or before "start" ran).
+const OPTIONAL = ['preexisting_changes'];
 
 const HEADER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
@@ -34,7 +44,7 @@ function parseHeader(text) {
     if (!KEYS[key](value.trim())) return { ok: false, reason: `invalid value for ${key}: ${value}` };
     header[key] = value.trim();
   }
-  const missing = Object.keys(KEYS).filter((k) => !(k in header));
+  const missing = Object.keys(KEYS).filter((k) => !(k in header) && !OPTIONAL.includes(k));
   if (missing.length) return { ok: false, reason: `ledger header is missing: ${missing.join(', ')}` };
   return { ok: true, header };
 }
@@ -44,15 +54,22 @@ const gateOpen = (header) => isApproved(header.spec_approved) && isApproved(head
 const approvalsChanged = (before, after) =>
   before.spec_approved !== after.spec_approved || before.plan_approved !== after.plan_approved;
 
-// Replaces header values, keeping every other line exactly as it was. Throws on a broken header.
+// Replaces header values, keeping every other line exactly as it was; an optional key that is missing
+// is added at the end of the header. Throws on a broken header.
 function setHeaderValues(text, changes) {
   const parsed = parseHeader(text);
   if (!parsed.ok) throw new Error(parsed.reason);
   for (const [key, value] of Object.entries(changes)) {
-    if (!(key in KEYS) || !KEYS[key](value)) throw new Error(`invalid ledger change: ${key}=${value}`);
+    if (!(key in KEYS) || typeof value !== 'string' || /[\r\n]/.test(value) || !KEYS[key](value)) {
+      throw new Error(`invalid ledger change: ${key}=${value}`);
+    }
   }
-  return text.replace(HEADER, (block) =>
-    block.replace(/^([a-z_]+): .+$/gm, (line, key) => (key in changes ? `${key}: ${changes[key]}` : line)));
+  const added = Object.keys(changes).filter((k) => !(k in parsed.header)).map((k) => `${k}: ${changes[k]}`);
+  return text.replace(HEADER, (block) => {
+    let out = block.replace(/^([a-z_]+): .+$/gm, (line, key) => (key in changes ? `${key}: ${changes[key]}` : line));
+    if (added.length) out = out.replace(/(\r?\n)---(\r?\n|$)$/, (end, nl, after) => `${nl}${added.join(nl)}${nl}---${after}`);
+    return out;
+  });
 }
 
 // The active feature from specs/ACTIVE.
@@ -89,4 +106,4 @@ function loadActiveLedger(root) {
   return { status: 'ok', feature: active.feature, file, rel, text, header: parsed.header };
 }
 
-module.exports = { KEYS, parseHeader, isApproved, gateOpen, approvalsChanged, setHeaderValues, readActive, loadActiveLedger };
+module.exports = { KEYS, OPTIONAL, LANES, OLD_LANES, laneOf, parseHeader, isApproved, gateOpen, approvalsChanged, setHeaderValues, readActive, loadActiveLedger };

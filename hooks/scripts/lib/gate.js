@@ -6,7 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { projectRoot, loadConfig, REPAIR_PATHS, SPECS_DIR, CONFIG_REL } = require('./project');
-const { loadActiveLedger, parseHeader, approvalsChanged, gateOpen, isApproved } = require('./ledger');
+const { loadActiveLedger, parseHeader, approvalsChanged, gateOpen, isApproved, laneOf } = require('./ledger');
 const { isHookEnabled } = require('./profile');
 const { whoIsCalling } = require('./agents');
 const { matchesAny, realProjectPath } = require('./paths');
@@ -175,7 +175,7 @@ function ledgerRule(rel, via, input, root) {
   const before = oldText === null ? { ok: false } : parseHeader(oldText);
   if (before.ok) {
     if (approvalsChanged(before.header, after.header)) {
-      return 'Approval values are set only by the user typing "approve spec", "approve plan", "approve both" or "revoke". Leave spec_approved and plan_approved unchanged.';
+      return 'Approval values are set only by the approval hook, from the user\'s own message ("yes" / "approve" …, or "revoke"). Leave spec_approved and plan_approved unchanged.';
     }
     if (before.header.stage === 'done' && after.header.stage !== 'done') {
       return `${rel}: a finished feature stays done. Start a new feature for new work.`;
@@ -230,7 +230,11 @@ function integrityRule(rel, kind, caller, config, active, env) {
   }
 }
 
-function gateRule(rel, config, active) {
+// Documents each lane needs before building: tiny has none (its approved restatement is the plan);
+// standard and high-risk need their spec and plan files.
+const LANE_FILES = { tiny: [], standard: ['spec.md', 'plan.md'], 'high-risk': ['spec.md', 'plan.md'] };
+
+function gateRule(rel, config, active, root) {
   if (matchesAny(rel, config.paths.open) || matchesAny(rel, REPAIR_PATHS)) return null;
   if (active.status === 'none') {
     return `Plan gate: no active feature, so ${rel} can't be changed yet. Start a feature and get the spec and plan approved first.`;
@@ -242,7 +246,12 @@ function gateRule(rel, config, active) {
   if (!gateOpen(active.header)) {
     const s = active.header.spec_approved === 'no' ? 'not approved' : 'approved';
     const p = active.header.plan_approved === 'no' ? 'not approved' : 'approved';
-    return `Plan gate is closed for ${rel} (spec ${s}, plan ${p}). Ask the user to review and type "approve spec" / "approve plan".`;
+    return `Plan gate is closed for ${rel} (spec ${s}, plan ${p}). Ask the user to review and reply "yes" (or "approve") to approve.`;
+  }
+  const lane = laneOf(active.header);
+  const missing = (LANE_FILES[lane] || []).filter((f) => !fs.existsSync(path.join(root, SPECS_DIR, active.feature, f)));
+  if (missing.length) {
+    return `Plan gate: the ${lane} lane needs ${missing.map((f) => `specs/${active.feature}/${f}`).join(' and ')} before building (${rel}). Write it, then ask the user to approve again.`;
   }
   return null;
 }
@@ -277,7 +286,7 @@ function checkTarget(rel, via, kind, input, root, cfg, caller, active, env) {
   const config = cfg.config;
   const on = (hook) => isHookEnabled(hook, config, env);
   const r = (on('verifier-integrity') && integrityRule(rel, kind, caller, config, active, env))
-    || (on('plan-gate') && (ledgerRule(rel, via, input, root) || lockRule(rel, root) || gateRule(rel, config, active)))
+    || (on('plan-gate') && (ledgerRule(rel, via, input, root) || lockRule(rel, root) || gateRule(rel, config, active, root)))
     || null;
   return r ? { deny: r } : null;
 }
@@ -312,4 +321,4 @@ function decideToolCall(input, env) {
   return askReason ? ask(askReason) : undefined; // any deny wins over ask
 }
 
-module.exports = { REPORTS, writeTargets, contentAfter, decideToolCall };
+module.exports = { LANE_FILES, REPORTS, writeTargets, contentAfter, decideToolCall };

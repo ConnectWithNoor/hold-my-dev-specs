@@ -51,6 +51,31 @@ test('gate needs BOTH approvals', () => {
   assert.equal(write(makeProject({ ledger: ledgerText(APPROVED) }), 'src/a.js'), undefined);
 });
 
+// ── v0.2 lanes ───────────────────────────────────────────────────────────
+test('v0.2 tiny lane: one approval opens the gate without spec.md or plan.md', () => {
+  const root = makeProject({ ledger: ledgerText({ ...APPROVED, lane: 'tiny' }), docs: null });
+  assert.equal(write(root, 'src/a.js'), undefined);
+  const notYet = makeProject({ ledger: ledgerText({ lane: 'tiny', stage: 'build' }), docs: null });
+  assert.match(reason(write(notYet, 'src/a.js')), /Plan gate is closed/);
+});
+
+test('v0.2 standard and high-risk: the approval and spec.md + plan.md are needed', () => {
+  for (const lane of ['standard', 'high-risk']) {
+    const none = makeProject({ ledger: ledgerText({ ...APPROVED, lane }), docs: null });
+    assert.match(reason(write(none, 'src/a.js')), new RegExp(`the ${lane} lane needs specs/001-login/spec\\.md and specs/001-login/plan\\.md`), lane);
+    const specOnly = makeProject({ ledger: ledgerText({ ...APPROVED, lane }), docs: { 'spec.md': 'x' } });
+    assert.match(reason(write(specOnly, 'src/a.js')), /needs specs\/001-login\/plan\.md before building/, lane);
+    assert.equal(write(makeProject({ ledger: ledgerText({ ...APPROVED, lane }) }), 'src/a.js'), undefined, lane);
+    assert.ok(denied(write(makeProject({ ledger: ledgerText({ lane }) }), 'src/a.js')), `${lane} without approval`);
+  }
+});
+
+test('v0.2 backward compatibility: an old quick ledger behaves like tiny, an old full one like high-risk', () => {
+  assert.equal(write(makeProject({ ledger: ledgerText({ ...APPROVED, lane: 'quick' }), docs: null }), 'src/a.js'), undefined);
+  assert.match(reason(write(makeProject({ ledger: ledgerText({ ...APPROVED, lane: 'full' }), docs: null }), 'src/a.js')), /high-risk lane needs/);
+  assert.equal(write(makeProject({ ledger: ledgerText({ ...APPROVED, lane: 'full' }) }), 'src/a.js'), undefined);
+});
+
 test('no active feature → source edit denied', () => {
   assert.match(reason(write(makeProject({ active: null }), 'src/a.js')), /no active feature/);
 });
@@ -205,7 +230,7 @@ test('master rewrite of the ledger with approvals unchanged → allowed', () => 
 
 test('master changing an approval value → denied (Edit, Write, MultiEdit)', () => {
   const root = makeProject();
-  assert.match(reason(editLedger(root, 'plan_approved: no', `plan_approved: ${T}`)), /set only by the user/);
+  assert.match(reason(editLedger(root, 'plan_approved: no', `plan_approved: ${T}`)), /set only by the approval hook, from the user's own message/);
   assert.ok(denied(write(root, LEDGER, undefined, ledgerText({ spec_approved: T }))));
   const multi = decide(root, 'MultiEdit', {
     file_path: path.join(root, LEDGER),

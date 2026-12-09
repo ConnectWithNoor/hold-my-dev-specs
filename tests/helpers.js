@@ -31,8 +31,10 @@ function ledgerText(values = {}) {
   return `---\n${header}\n---\n# Ledger — ${h.feature}\n\n## Tasks\n\n## Log\n- 2026-11-18T19:00:00Z — created\n`;
 }
 
-// Creates a temp project. Pass config: null to leave the settings file out.
-function makeProject({ config = validConfig(), active = '001-login', ledger = ledgerText() } = {}) {
+// Creates a temp project. Pass config: null to leave the settings file out. `docs` = files written into
+// the active feature folder (standard and high-risk lanes need spec.md and plan.md before building).
+const DOCS = { 'spec.md': '# Spec\n', 'plan.md': '# Plan\n' };
+function makeProject({ config = validConfig(), active = '001-login', ledger = ledgerText(), docs = DOCS } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hmds-test-'));
   if (config !== null) {
     fs.mkdirSync(path.join(root, '.claude'));
@@ -43,6 +45,7 @@ function makeProject({ config = validConfig(), active = '001-login', ledger = le
     fs.mkdirSync(path.join(root, 'specs', active), { recursive: true });
     fs.writeFileSync(path.join(root, 'specs', 'ACTIVE'), `${active}\n`);
     if (ledger !== null) fs.writeFileSync(path.join(root, 'specs', active, 'ledger.md'), ledger);
+    for (const [name, text] of Object.entries(docs || {})) fs.writeFileSync(path.join(root, 'specs', active, name), text);
   }
   return root;
 }
