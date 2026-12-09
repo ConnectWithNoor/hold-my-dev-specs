@@ -1,6 +1,8 @@
 # ADR-0005 — Approvals are typed phrases recorded by a hook
 
-**Status:** Accepted (2026-11-18)
+**Status:** Superseded by ADR-0019 (2026-12-09)
+
+Replaced by [ADR-0019](0019-one-approval-in-natural-words.md); kept as a record only.
 
 ## Context
 The gate on source code ([ADR-0006](0006-plan-gate-and-write-rights.md)) is only as strong as the

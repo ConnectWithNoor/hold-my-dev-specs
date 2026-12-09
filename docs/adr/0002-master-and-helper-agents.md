@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-18)
 
+**Amended by:** [ADR-0022](0022-fixing-by-resuming-the-builder.md) (the implementer is resumed for fixes, not a fresh fixer)
+
 ## Context
 One long agent session that interviews, plans, writes tests, writes code and judges its own work runs
 out of context, and it is a poor critic of its own output. Separate helpers (subagents) each start with

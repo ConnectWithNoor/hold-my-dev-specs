@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-18)
 
+**Amended by:** [ADR-0024](0024-settings-v2-and-readiness.md) (settings version 2, readiness, 2 fix rounds suggested)
+
 ## Context
 Projects differ: language, test commands, protected files, how to deploy, how strict the checks should
 be. Silent defaults lead to agents guessing, and guesses become bugs.

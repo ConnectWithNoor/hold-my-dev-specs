@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-18)
 
+**Amended by:** [ADR-0023](0023-ledger-script-and-metrics.md) (ledger script instead of hand edits, no process log, metrics)
+
 ## Context
 Sessions end, context gets compacted, and task lists in the chat don't survive. A fresh session must
 be able to continue a feature from files alone.

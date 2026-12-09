@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-18)
 
+**Amended by:** [ADR-0018](0018-lanes-by-size-and-risk.md) (lanes replace the quick lane); [ADR-0019](0019-one-approval-in-natural-words.md) (one approval instead of two)
+
 ## Context
 AI agents can write a lot of code quickly. Problems usually come from building the wrong thing, or
 building it without a clear way to check it. The user should decide *what* gets built. Repetitive

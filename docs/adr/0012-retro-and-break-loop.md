@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-19)
 
+**Amended by:** [ADR-0022](0022-fixing-by-resuming-the-builder.md) (the fix-round cap is now 2)
+
 ## Context
 The same mistakes repeat across features unless someone writes the lesson down. Automatic "learning"
 that changes rules in the background is hard to trust and hard to undo.

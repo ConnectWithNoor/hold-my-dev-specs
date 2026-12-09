@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-18)
 
+**Amended by:** [ADR-0021](0021-verification-by-lane.md) (checks by lane, plan check, tests written once); [ADR-0022](0022-fixing-by-resuming-the-builder.md) (fix loop)
+
 ## Context
 An implementer that can't make a test pass may be tempted to change the test, the lint config or the
 spec instead. A verifier that only reads the implementer's report would trust what it should check.

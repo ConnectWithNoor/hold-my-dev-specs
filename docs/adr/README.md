@@ -24,3 +24,10 @@ from. Those notes were not published.
 | [0015](0015-how-the-plugin-is-tested.md) | How the plugin itself is tested |
 | [0016](0016-packaging-and-releases.md) | Packaging, license and releases |
 | [0017](0017-ask-only-for-hard-to-undo-actions.md) | The safety copy asks only for actions that are hard to undo or leave the machine |
+| [0018](0018-lanes-by-size-and-risk.md) | Three lanes by size and risk: tiny, standard, high-risk |
+| [0019](0019-one-approval-in-natural-words.md) | One approval in natural words; extra words become notes |
+| [0020](0020-autonomous-after-approval.md) | The agent works alone after the approval, with four reasons to stop |
+| [0021](0021-verification-by-lane.md) | Problems caught before the code, and checks sized by lane |
+| [0022](0022-fixing-by-resuming-the-builder.md) | Fixing: the same builder fixes all findings at once, at most 2 rounds |
+| [0023](0023-ledger-script-and-metrics.md) | The ledger is changed only by a script; one metrics line per task |
+| [0024](0024-settings-v2-and-readiness.md) | Settings version 2: readiness asked once at setup, with a database guard |
