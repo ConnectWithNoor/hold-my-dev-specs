@@ -14,7 +14,7 @@ test('2–3 lines: feature + stage + approvals, active task with status, next st
   const out = note(makeProject({ ledger }));
   assert.equal(out, [
     '<workflow-state>',
-    'feature 001-login (full lane) · stage build · spec ✓ plan ✓',
+    'feature 001-login (high-risk lane; ledger says full) · stage build · spec ✓ plan ✓',
     'task T02 · fixing · round 2',
     'next: dispatch and monitor the next task; verify each one',
     '</workflow-state>',
@@ -22,11 +22,54 @@ test('2–3 lines: feature + stage + approvals, active task with status, next st
 });
 
 test('waiting for an approval → says so, and not to build', () => {
-  assert.match(note(makeProject({ ledger: ledgerText({ awaiting: 'plan', spec_approved: T, stage: 'plan' }) })), /waiting for the user to type "approve plan"/);
+  assert.match(note(makeProject({ ledger: ledgerText({ awaiting: 'plan', spec_approved: T, stage: 'plan' }) })), /waiting for the user's approval \(a reply starting with "yes", "ok" or "approve"; extra words are notes\) — don't build until then/);
 });
 
 test('approvals missing while building (after revoke) → stop and go back to spec review', () => {
   assert.match(note(makeProject({ ledger: ledgerText({ stage: 'build' }) })), /stop dispatching, report finished tasks, go back to spec review/);
+});
+
+// ── v0.2: lane shown, next step follows the real state ───────────────────
+const nextOf = (values, docs) => note(makeProject({ ledger: ledgerText(values), docs })).match(/next: (.*)/)[1];
+
+test('v0.2 the lane is shown; old values with the lane they behave like', () => {
+  assert.match(note(makeProject({ ledger: ledgerText({ lane: 'tiny' }) })), /feature 001-login \(tiny lane\) · stage spec/);
+  assert.match(note(makeProject({ ledger: ledgerText({ lane: 'standard' }) })), /\(standard lane\)/);
+  assert.match(note(makeProject({ ledger: ledgerText({ lane: 'quick' }) })), /\(tiny lane; ledger says quick\)/);
+});
+
+test('v0.2 right after the approval (stage not moved yet) → the lane\'s next step, not "write the spec"', () => {
+  const approved = { spec_approved: T, plan_approved: T };
+  assert.match(nextOf({ ...approved, lane: 'tiny' }), /^approved — set stage: build, then build it/);
+  assert.match(nextOf({ ...approved, lane: 'standard', stage: 'plan' }), /^approved — write tasks\.md \(1–3 vertical slices\)/);
+  assert.match(nextOf({ ...approved, lane: 'high-risk', stage: 'spec' }), /^approved — write tasks\.md and one context manifest per task/);
+  assert.match(nextOf({ ...approved, lane: 'full', stage: 'tasks' }), /^approved — write tasks\.md and one context manifest/);
+});
+
+test('v0.2 next step per lane and stage', () => {
+  const approved = { spec_approved: T, plan_approved: T };
+  assert.match(nextOf({ lane: 'tiny' }), /restatement .* set awaiting: both/);
+  assert.match(nextOf({ lane: 'standard' }), /spec\.md \+ rubric\.md \+ plan\.md .* set awaiting: both and ask for one approval/);
+  assert.match(nextOf({ lane: 'high-risk' }), /plan-review\.md/);
+  assert.match(nextOf({ ...approved, lane: 'tiny', stage: 'build' }), /one verifier check for the whole change/);
+  assert.match(nextOf({ ...approved, lane: 'standard', stage: 'build' }), /reports\/tests\.md.*one verifier for the whole feature/);
+  assert.match(nextOf({ ...approved, lane: 'standard', stage: 'validate' }), /reports\/verify-<n>\.md/);
+  assert.match(nextOf({ ...approved, lane: 'high-risk', stage: 'validate' }), /reports\/convergence\.md/);
+  assert.match(nextOf({ ...approved, lane: 'tiny', stage: 'review' }), /manual review/);
+  assert.match(nextOf({ ...approved, lane: 'standard', stage: 'done' }), /finished/);
+  assert.match(nextOf({ lane: 'standard', stage: 'done' }), /finished/);
+  assert.match(nextOf({ lane: 'full', spec_approved: T }), /^spec approved — write plan\.md/);
+  assert.match(nextOf({ lane: 'tiny', awaiting: 'both' }), /^waiting for the user's approval/);
+  assert.match(nextOf({ lane: 'standard', stage: 'build' }), /revoked\?.*set awaiting: both/);
+});
+
+test('v0.2 after a one-word approval the note in the same turn already shows the next step', () => {
+  const root = makeProject({ ledger: ledgerText({ lane: 'standard', awaiting: 'both' }) });
+  const out = onPrompt({ cwd: root, prompt: 'yes, use blue' }, { CLAUDE_PROJECT_DIR: root }, new Date(T));
+  const ctx = out.hookSpecificOutput.additionalContext;
+  assert.match(ctx, /User notes to apply \(from the approval message\): use blue/);
+  assert.match(ctx, /spec ✓ plan ✓/);
+  assert.match(ctx, /next: approved — write tasks\.md \(1–3 vertical slices\)/);
 });
 
 test('skip keyword anywhere in the message → no note', () => {
