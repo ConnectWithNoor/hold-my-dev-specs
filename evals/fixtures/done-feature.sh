@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The configured project with one finished feature whose task T01 hit the fix-round cap.
+# The configured project with one finished feature whose task T01 hit the fix-round cap (2 rounds).
 set -euo pipefail
 bash "$(dirname "$(readlink -f "$0")")/configured.sh"
 mkdir -p specs/001-greeting/reports
@@ -7,10 +7,10 @@ mkdir -p specs/001-greeting/reports
 cat > specs/001-greeting/ledger.md <<'MD'
 ---
 feature: 001-greeting
-lane: full
+lane: standard
 stage: done
 awaiting: none
-spec_approved: 2026-11-18T10:00:00Z
+spec_approved: 2026-11-18T10:20:00Z
 plan_approved: 2026-11-18T10:20:00Z
 active_task: none
 ---
@@ -19,13 +19,13 @@ active_task: none
 ## Tasks
 | Task | Status | Round | Report |
 |---|---|---|---|
-| T01 | verified | 4 | reports/T01-verify-4.md |
+| T01 | verified | 3 | reports/verify-3.md |
 
 ## Log
-- 2026-11-18T10:00:00Z — spec approved (approval phrase received)
-- 2026-11-18T10:20:00Z — plan approved (approval phrase received)
-- 2026-11-18T11:30:00Z — T01 failed verification 3 times (fix-round cap); user asked to continue with a changed brief
-- 2026-11-18T12:10:00Z — T01 verified in round 4
+- 2026-11-18T10:20:00Z — spec and plan approved (yes)
+- 2026-11-18T11:30:00Z — T01: failed, round 2, reports/verify-2.md (fix-round cap); user asked to continue with a changed brief
+- 2026-11-18T12:10:00Z — T01: verified, round 3, reports/verify-3.md
+- 2026-11-18T12:10:30Z — metrics T01: runs=7 minutes=95 tokens=820000 prompts=2
 - 2026-11-18T12:30:00Z — feature done, merged into main
 MD
 printf '# Spec — 001-greeting\n\n### R1 — Greeting\n- **AC1.1** Given a name When greet is called Then it returns "Hello, <name>!"\n' > specs/001-greeting/spec.md

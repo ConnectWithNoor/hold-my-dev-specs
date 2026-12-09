@@ -20,11 +20,11 @@ Then do the normal lessons (part B). Without either trigger, skip straight to pa
 ## A. Break-loop analysis — why did this get through?
 Goal: understand why the loop didn't catch the problem, so the same kind of problem is caught next
 time. You **analyse and propose**; you don't fix code here. A fix for the bug itself is a new piece of
-work through the `feature` skill (often the quick lane).
+work through the `feature` skill (often the tiny lane).
 
 ### A1. Gather the evidence
-For the task or bug in question, read the ledger lines, the spec criteria involved, the test author's,
-implementer's and verifier's reports for every round, and the code or test that was finally wrong
+For the task or bug in question, read the ledger lines, the spec criteria involved, the plan check, the
+test author's, implementer's (`-impl`, `-fix-<n>`) and verifier's reports for every round, and the code or test that was finally wrong
 (read with the Read tool). Note what each round tried and what changed between rounds.
 
 ### A2. Write the analysis (shown to the user, not saved yet)
@@ -54,6 +54,7 @@ Each proposal names **what** changes, **where**, and **why** (pointing at the an
     a record and stays locked. The correction becomes a **new feature**, whose spec names the old
     criterion it replaces (e.g. "replaces AC2.3 of 001-slugify").
 - **Project `CLAUDE.md`** — a lesson line (trigger → action), as in part B.
+- **Plan checklist** — a line for `specs/plan-checklist.md`, when a plan check would have caught it.
 - **Similar places** — each one becomes its own piece of work for the `feature` skill, not a silent edit.
 
 ### A4. Ask, one by one — then write only what was approved
@@ -64,9 +65,10 @@ For the analysis itself: **save** it as `specs/<feature>/reports/break-loop-<tas
 ## B. Lessons
 
 ### B1. Gather the evidence
-Read the feature's ledger (log and task table) and its reports in `specs/<feature>/reports/`, and
-think back over this conversation: where did the user correct you, where did a task need fix rounds,
-where did a helper disagree, where did something cost more than planned?
+Read the feature's ledger (log, task table and `metrics` lines) and its reports in
+`specs/<feature>/reports/`, and think back over this conversation: where did the user correct you, where
+did a task need fix rounds, where did a helper disagree, was the lane right for the change's size and
+risk, where did the time, tokens or permission prompts go?
 
 ### B2. Propose lessons
 At most 5, the most useful first, each in this shape:
@@ -80,10 +82,14 @@ Only lessons that would change what someone does next time. No praise, no genera
 that the break-loop analysis already proposed isn't repeated here.
 
 ### B3. Ask, one by one
-For each lesson, the user chooses: **project** (write it), **edit** (change it, then write), **skip**.
+For each lesson, the user chooses: **project** (write it — `CLAUDE.md`, or the plan checklist for a
+plan-check finding), **edit** (change it, then write), **skip**.
 Also ask whether they have seen the same lesson in another project.
 
 ### B4. Write the approved ones
+- **Plan-check findings** (a class of problem the plan should have named up front, e.g. an odd input
+  or a misleading log line) → one line in the project's `specs/plan-checklist.md` (create it with the
+  title `# Plan checklist — project additions`); the master adds these lines to every plan check.
 - **Project lessons** → the project's `CLAUDE.md` (a short "Lessons" section; one line each,
   trigger → action). Check first that it doesn't repeat or contradict what is already there; update
   the old line instead of adding a near-copy.
@@ -92,7 +98,7 @@ Also ask whether they have seen the same lesson in another project.
   is outside the project: say exactly what you'd add, and write it only after the user's yes.
 
 ## C. Commit what was written
-If anything was written in the project (a saved analysis, lessons in `CLAUDE.md`), commit it the way
+If anything was written in the project (a saved analysis, lessons in `CLAUDE.md`, plan-checklist lines), commit it the way
 setup does, never directly on the main branch: create `chore/retro-<feature>` from the main branch,
 commit (`docs(retro): lessons from <feature>`, no AI attribution lines), then merge as `git.merge` says
 (`local`: fast-forward; `pr`: ask the user before opening a pull request). Tell the user first that the

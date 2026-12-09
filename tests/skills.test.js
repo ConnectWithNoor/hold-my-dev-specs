@@ -426,3 +426,11 @@ test('setup: asks the four readiness items once, writes schemaVersion 2, offers 
   assert.match(guide, /## Upgrading a version 1 file/);
   assert.match(guide, /The file must be git-ignored \(setup checks it\)/);
 });
+
+test('retro: reads the metrics lines and lane fit; approved plan-check findings go to the project plan checklist', () => {
+  const { body } = parse(path.join(ROOT, 'skills', 'retro', 'SKILL.md'));
+  assert.match(body, /`metrics` lines/);
+  assert.match(body, /was the lane right/);
+  assert.match(body, /one line in the project's `specs\/plan-checklist\.md`/);
+  assert.match(read('guides', 'lifecycle.md'), /the project's own list in `specs\/plan-checklist\.md` if it exists \(the retro adds to it\)/);
+});

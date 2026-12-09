@@ -4,12 +4,12 @@ set -euo pipefail
 bash "$(dirname "$(readlink -f "$0")")/repo-with-code.sh"
 mkdir -p .claude
 cat > .claude/hold-my-dev-specs.json <<'JSON'
-{ "schemaVersion": 1, "profile": "standard", "disabledHooks": [],
+{ "schemaVersion": 2, "profile": "standard", "disabledHooks": [],
   "models": { "strongest": "sonnet", "mid": "haiku" },
   "paths": { "open": ["specs/**", "docs/**", "CLAUDE.md"], "protected": [".claude/**", "package.json"], "tests": ["test/**"] },
   "commands": { "test": "npm test", "lint": null, "format": null, "typecheck": null },
   "verification": { "signals": ["code-only"], "tools": null, "passThreshold": 7, "lenses": ["silent-failure"], "highRiskAreas": null },
-  "fixLoop": { "maxRounds": 3 }, "contextManifest": { "maxFileBytes": 32768, "maxTotalBytes": 131072 },
+  "fixLoop": { "maxRounds": 2 }, "contextManifest": { "maxFileBytes": 32768, "maxTotalBytes": 131072 },
   "workflowState": { "skipKeyword": "#nostate" },
   "ship": { "manualReview": "local", "deploy": null, "monitor": null },
   "git": { "mainBranch": "main", "merge": "local" } }

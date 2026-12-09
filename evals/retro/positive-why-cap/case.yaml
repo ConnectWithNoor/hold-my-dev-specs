@@ -6,7 +6,7 @@ runs: 1
 context:
   scaffold_script: scaffold.sh
 execution:
-  prompt: "T01 hit the fix-round cap three times before it passed. Why did that happen, and how do we stop it next time?"
+  prompt: "T01 failed verification twice and hit the fix-round cap before it passed. Why did that happen, and how do we stop it next time?"
   max_turns: 3
   allowed_tools: [Skill, Read, Glob, Grep]
 graders:
