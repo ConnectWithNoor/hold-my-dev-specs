@@ -9,7 +9,7 @@ const { isHookEnabled } = require('./profile');
 const NEXT = {
   tiny: {
     spec: 'write the 2–3 line restatement (goal, change, check); then set awaiting: both and ask the user to confirm',
-    build: 'build it (tests with the code), run the checks, then one verifier check for the whole change',
+    build: 'a short test author run writes the test (reports/T01-tests.md), then build it, run the checks, then one verifier check for the whole change',
     validate: 'run the final check; write reports/final-check.md',
   },
   standard: {
@@ -34,7 +34,7 @@ const NEXT = {
 };
 // After the approval, before building: where each lane goes next.
 const AFTER_APPROVAL = {
-  tiny: 'approved — set stage: build, then build it (tests with the code), run the checks, then one verifier check',
+  tiny: 'approved — set stage: build; a short test author run writes the test, then build it, run the checks, then one verifier check',
   standard: 'approved — write tasks.md (1–3 vertical slices), set stage: build, then start the test author for all acceptance tests',
   'high-risk': 'approved — write tasks.md and one context manifest per task, then set stage: build',
 };

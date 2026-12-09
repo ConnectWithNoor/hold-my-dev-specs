@@ -40,7 +40,7 @@ test('v0.2 the lane is shown; old values with the lane they behave like', () => 
 
 test('v0.2 right after the approval (stage not moved yet) → the lane\'s next step, not "write the spec"', () => {
   const approved = { spec_approved: T, plan_approved: T };
-  assert.match(nextOf({ ...approved, lane: 'tiny' }), /^approved — set stage: build, then build it/);
+  assert.match(nextOf({ ...approved, lane: 'tiny' }), /^approved — set stage: build; a short test author run writes the test, then build it/);
   assert.match(nextOf({ ...approved, lane: 'standard', stage: 'plan' }), /^approved — write tasks\.md \(1–3 vertical slices\)/);
   assert.match(nextOf({ ...approved, lane: 'high-risk', stage: 'spec' }), /^approved — write tasks\.md and one context manifest per task/);
   assert.match(nextOf({ ...approved, lane: 'full', stage: 'tasks' }), /^approved — write tasks\.md and one context manifest/);
@@ -51,7 +51,8 @@ test('v0.2 next step per lane and stage', () => {
   assert.match(nextOf({ lane: 'tiny' }), /restatement .* set awaiting: both/);
   assert.match(nextOf({ lane: 'standard' }), /spec\.md \+ rubric\.md \+ plan\.md .* set awaiting: both and ask for one approval/);
   assert.match(nextOf({ lane: 'high-risk' }), /plan-review\.md/);
-  assert.match(nextOf({ ...approved, lane: 'tiny', stage: 'build' }), /one verifier check for the whole change/);
+  assert.match(nextOf({ ...approved, lane: 'tiny', stage: 'build' }), /^a short test author run writes the test .*then build it.*one verifier check for the whole change/);
+  assert.doesNotMatch(nextOf({ ...approved, lane: 'tiny', stage: 'build' }), /tests with the code/);
   assert.match(nextOf({ ...approved, lane: 'standard', stage: 'build' }), /reports\/tests\.md.*one verifier for the whole feature/);
   assert.match(nextOf({ ...approved, lane: 'standard', stage: 'validate' }), /reports\/verify-<n>\.md/);
   assert.match(nextOf({ ...approved, lane: 'high-risk', stage: 'validate' }), /reports\/convergence\.md/);
