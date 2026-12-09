@@ -5,7 +5,7 @@ A Claude Code plugin for **spec-driven development**. You explain what you want;
 Only then do helper agents build it in small steps, each one tested and checked by an agent that
 didn't build it.
 
-**Status:** version 0.1.0, the first public release. Tested on Linux.
+**Status:** version 0.2.0. Tested on Linux.
 
 **Contents:** [The method](#the-method) · [The stages and your approval](#the-stages-and-your-approval) ·
 [Who controls what](#who-controls-what) · [Best practices it follows](#best-practices-it-follows) ·
@@ -138,7 +138,7 @@ GitHub stars on 2026-11-24 (GitHub API), as a rough size of each community: Supe
 
 **In short:** this plugin trades breadth for enforcement. It runs only in Claude Code, is new and has
 been tested on Linux only, and its full ceremony costs more usage than a lighter tool (a measured small
-feature: about $3 at list prices). In return, the approvals, the test protection and the review are
+feature with version 0.1.0, before the lanes: about $3 at list prices). In return, the approvals, the test protection and the review are
 checked by hooks rather than left to the agent's good behaviour.
 
 ## Install
