@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { PHRASES } = require('../hooks/scripts/lib/approvals');
+const { PHRASES, APPROVAL_WORDS } = require('../hooks/scripts/lib/approvals');
+const { SETTABLE, STATUSES } = require('../hooks/scripts/lib/ledger-cli');
 
 const ROOT = path.join(__dirname, '..');
 const SKILLS = ['setup', 'feature', 'retro'];
@@ -42,16 +43,30 @@ for (const name of SKILLS) {
   test(`${name}: no model names`, () => assert.doesNotMatch(body, /\b(opus|sonnet|haiku|fable)\b/i));
 }
 
-test('feature skill names exactly the phrases the approval hook accepts', () => {
+test('feature skill: one approval by a reply starting with an approval word, extra words are notes, revoke', () => {
   const { body } = parse(path.join(ROOT, 'skills', 'feature', 'SKILL.md'));
-  for (const phrase of Object.keys(PHRASES)) assert.ok(body.includes(`\`${phrase}\``), phrase);
+  for (const word of ['yes', 'ok', 'approve']) assert.ok(APPROVAL_WORDS.includes(word), word);
+  assert.match(body, /## The one approval/);
+  assert.match(body, /a reply starting with "yes", "ok" or "approve"; anything added after it is a note you apply/);
+  assert.match(body, /`revoke` \(any time\) clears it; the\s+next "yes" approves again/);
+  assert.match(body, /never write approval values yourself/);
+  assert.doesNotMatch(body, /approve (spec|plan|both)/, 'no exact phrases to type');
 });
 
-test('S8 playbook lines: real timestamps, Write/Edit for specs and ledger, Read tool for reading', () => {
+test('ledger guide states the approval words the hook accepts, and that the old phrases still work', () => {
+  const text = read('guides', 'ledger.md');
+  for (const word of APPROVAL_WORDS) assert.match(text, new RegExp(`\\b${word}\\b`), word);
+  for (const phrase of Object.keys(PHRASES)) assert.ok(text.includes(`\`${phrase}\``), phrase);
+  assert.match(text, /`✅ Spec and plan approved 19:20`/);
+  assert.match(text, /`— your notes go to Claude`/);
+});
+
+test('S8 playbook lines: the ledger only through the script (real clock), Write/Edit for specs, Read tool for reading', () => {
   const text = fs.readFileSync(path.join(ROOT, 'guides', 'lifecycle.md'), 'utf8');
-  assert.match(text, /date -u \+%Y-%m-%dT%H:%M:%SZ/);
-  assert.match(text, /never estimate/);
-  assert.match(text, /Write specs and the ledger with Write \/ Edit\*\*, never through shell redirection/);
+  assert.match(text, /change it \*\*only\*\* with `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/ledger\.js"`/);
+  assert.match(text, /`log "<text>"` \(adds a line with the real UTC time\)/);
+  assert.doesNotMatch(text, /date -u/, 'no clock reads by hand');
+  assert.match(text, /Write specs and plans with Write \/ Edit\*\*, never through shell redirection/);
   assert.match(text, /Read with the Read tool\*\*, not shell `cat`/);
   for (const skill of ['setup', 'feature']) {
     assert.match(parse(path.join(ROOT, 'skills', skill, 'SKILL.md')).body, /\*\*Read tool\*\*, not\s+shell `cat`/, skill);
@@ -180,13 +195,102 @@ test('guides: every relative link points at a file that exists', () => {
 test('playbook covers the agreed rules', () => {
   const text = fs.readFileSync(path.join(ROOT, 'guides', 'lifecycle.md'), 'utf8');
   for (const must of [
-    'hmds-task:', 'approve spec', 'approve plan', 'approve both', 'revoke',
-    'fixLoop.maxRounds', 'mode: lens:', 'mode: convergence', 'final-check.md',
-    'fresh** implementer', 'one commit', 'no AI attribution', 'Revoke during the build',
-    'Parallel: yes', 'one per task,\none at a time', 'Add `T01` to the ledger',
+    'hmds-task:', 'revoke', 'fixLoop.maxRounds', 'mode: lens:', 'mode: convergence', 'mode: plan-review',
+    'mode: feature', 'final-check.md', '**original** implementer', '**all** findings at once', '**one commit**',
+    'no AI\nattribution', 'Parallel: yes', 'parallel: true', 'task T01 status=todo', 'ledger.js start',
   ]) {
     assert.ok(text.includes(must), must);
   }
+  assert.doesNotMatch(text, /approve (spec|plan|both)|quick lane|fresh\*\* implementer|process-log\.md/);
+});
+
+test('lanes: tiny / standard / high-risk with a one-line reason; tiny writes no spec files', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /\| \*\*tiny\*\* \| a few files, nothing in `verification\.highRiskAreas`, no public input \| a 2–3 line restatement, no spec or plan files \|/);
+  assert.match(text, /\| \*\*standard\*\* \|[^\n]*1–3 vertical slices \|/);
+  assert.match(text, /\| \*\*high-risk\*\* \| touches `highRiskAreas`, or handles public input/);
+  assert.match(text, /pick the lane and give a one-line reason/);
+  assert.match(text, /show it to the user\s+with the lane and its reason/);
+  assert.match(text, /the lane\s+and its reason, and how to approve/);
+  assert.match(read('guides', 'artifacts.md'), /## Three lanes/);
+});
+
+test('one approval, then autonomous: questions before it, only four reasons to stop', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /\*\*Ask everything before the approval\.\*\* All questions belong in the interview/);
+  assert.match(text, /no "go" between tasks, no check-ins/);
+  assert.match(text, /You stop only for:\s+a real spec contradiction, the fix-round cap, a non-zero `env-check`, or an action the safety rules\s+ask for/);
+  assert.match(text, /show spec and plan \*\*together\*\*/);
+  assert.match(text, /A note that\s+changes a requirement or the lane is a spec change/);
+  assert.match(text, /one\s+"yes" approves again/);
+});
+
+test('plan check: the template carries every checklist line; the playbook fills it, greps copied clauses, reviews high-risk plans', () => {
+  const plan = read('templates', 'plan.md');
+  assert.match(plan, /## Plan check/);
+  for (const line of ['**Inputs**', 'missing · wrong type · blank · too long · hostile · duplicated', '**Outside replies**',
+    '**Logs**', 'leak', 'mislead', '**Docs**', '**and** for the page / link', '**Operator advice**', '**UI odd answers**',
+    'slow, empty, not JSON, wrong shape, success without the expected field', 'double click', '**Async state**',
+    'one state holder, one updater, stale answers ignored', '**Layout**', 'fixed or full-height', '**Copied clauses**',
+    'one grep each', '`specs/plan-checklist.md`', '## Operator and go-live', 'Written first, the only place for it',
+    'Only what the repo can prove']) {
+    assert.ok(plan.includes(line), line);
+  }
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /\*\*Plan check\*\* \(the plan's last section\): fill in every line/);
+  assert.match(text, /\*\*Copied clauses:\*\* every clause copied from an older spec or the baseline is checked against the\s+code before the user sees it — one Grep each/);
+  assert.match(text, /\*\*High-risk only:\*\* one verifier in `mode: plan-review` \(report `plan-review\.md`\)/);
+  assert.match(text, /ask the explorer how the pages the new\s+element sits next to are laid out/);
+});
+
+test('tests first: one test author run for standard and high-risk; fixes never change what a test checks', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /Standard and high-risk: \*\*one\*\* test author run \(`T00`\) writes all acceptance tests\s+of the feature \(report `tests\.md`\)/);
+  assert.match(text, /it may fix those, never what a test checks/);
+  assert.match(read('agents', 'test-author.md'), /Fix only that; never change what a test checks/);
+});
+
+test('verification by lane: one feature verifier for tiny and standard, per-task plus lenses for high-risk; env-check first', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /\*\*Tiny and standard:\*\* after the last task, `set stage=validate` and start \*\*one\*\* verifier,\s+`mode: feature`/);
+  assert.match(text, /\*\*High-risk:\*\* per task, one verifier `mode: task`/);
+  assert.match(text, /`verification\.browserBudget`/);
+  assert.match(text, /run `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/env-check\.js"`\. Any non-zero exit → stop/);
+  const verifier = read('agents', 'verifier.md');
+  assert.match(verifier, /List \*\*every\*\* finding in\s+this round; never hold one back/);
+  assert.match(verifier, /ignore the files in the ledger's `preexisting_changes`/);
+  assert.match(verifier, /At the limit, stop and list what was not checked/);
+  assert.match(verifier, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/env-check\.js"`; any non-zero exit → stop/);
+  assert.match(verifier, /\*\*Later rounds\*\* re-check only the lines changed since the last round/);
+  assert.match(verifier, /Add `## Integrity` only when step 1 found a problem/);
+  const impl = read('agents', 'implementer.md');
+  assert.match(impl, /\*\*Check your own work before handing over\.\*\*/);
+  assert.match(impl, /list honestly what you did \*\*not\*\* check/);
+  assert.match(impl, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/env-check\.js"`/);
+});
+
+test('fixing: the original builder is resumed with all findings; cap from the settings; a ready hand-over', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /Resume the \*\*original\*\* implementer \(it keeps its context\)/);
+  assert.match(text, /re-checks \*\*only the changed lines\*\* plus a short\s+regression/);
+  assert.match(text, /After `fixLoop\.maxRounds` failed rounds \(default 2\)/);
+  assert.match(text, /\*\*manual-review checklist\*\*: exact steps to try it,\s+test data the checks left behind/);
+  assert.match(read('agents', 'implementer.md'), /resumes you with the verifier's report\. Fix \*\*all\*\* its findings in one pass/);
+  assert.match(read('guides', 'project-config.md'), /\| `fixLoop\.maxRounds` \|[^\n]*default `2`/);
+});
+
+test('records: every ledger command the playbook and ledger guide name exists in the script', () => {
+  const guide = read('guides', 'ledger.md');
+  for (const cmd of ['log "<text>"', 'set <field>=<value> [...]', 'task <id> status=<value> [round=<n>] [report=<path>]',
+    'metrics <task> runs=<n> minutes=<n> tokens=<n> prompts=<n>', 'start']) {
+    assert.ok(guide.includes(`| \`${cmd}\` |`), cmd);
+  }
+  for (const f of SETTABLE) assert.ok(guide.includes(`\`${f}\``), f);
+  for (const st of STATUSES) assert.ok(guide.includes(`\`${st}\``), st);
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /there\s+is no separate process log/);
+  assert.match(text, /never write or rewrite one for them/);
+  assert.match(text, /one\s+`metrics` line per task/);
 });
 
 // ── S11 sample-run decisions ─────────────────────────────────────────────
@@ -222,8 +326,11 @@ test('S11 (c): setup and feature look with file tools; the feature skill names e
     assert.match(parse(path.join(ROOT, 'skills', skill, 'SKILL.md')).body, /Glob, Grep and\s+Read, not shell `ls` \/ `find` \/\s*`cat`/, skill);
   }
   const { body } = parse(path.join(ROOT, 'skills', 'feature', 'SKILL.md'));
-  for (const name of ['ledger.md', 'spec.md', 'rubric.md', 'plan.md', 'tasks.md', 'spec-quick.md']) {
+  for (const name of ['ledger.md', 'spec.md', 'rubric.md', 'plan.md', 'tasks.md']) {
     assert.ok(body.includes(`\`../../templates/${name}\``), name);
+  }
+  for (const name of fs.readdirSync(path.join(ROOT, 'templates')).filter((f) => f.endsWith('.md') && f !== 'baseline.md')) {
+    assert.ok(body.includes(`\`../../templates/${name}\``), `${name} is a feature template`);
   }
 });
 
@@ -235,19 +342,18 @@ test('S11 (d): merging into main may ask once — said in setup, ship, retro and
   assert.match(read('README.md'), said);
 });
 
-test('S11 (e): after revoke with nothing to change, the approvals are asked for again right away', () => {
-  assert.match(read('guides', 'lifecycle.md'), /\*\*After `revoke`\*\* \(at any stage\), ask what should change\. Nothing/);
-  assert.match(read('guides', 'lifecycle.md'), /set `awaiting: spec` \(quick lane: `both`\) and ask for `approve spec` \(`approve both`\) right away/);
-  assert.match(parse(path.join(ROOT, 'skills', 'feature', 'SKILL.md')).body, /ask for the approvals again right away/);
+test('S11 (e): after revoke, ask what should change; nothing to change → the next "yes" approves again', () => {
+  const text = read('guides', 'lifecycle.md');
+  assert.match(text, /\*\*After `revoke`\*\* \(at any stage\) the hook clears both approvals and sets `awaiting: both`/);
+  assert.match(text, /nothing to\s+change, e\.g\. the user was trying it out → change nothing/);
+  assert.match(text, /the user's next "yes"\s+approves again/);
 });
 
-test('S11 cost #1: one ledger update per event, one clock read per event (chained to git or alone)', () => {
+test('S11 cost #1: one script command per event, no hand edits of the ledger', () => {
   const text = read('guides', 'lifecycle.md');
-  assert.match(text, /\*\*One ledger update per event\*\*/);
-  assert.match(text, /in \*\*one\*\* Write of the whole file, or one Edit when\s+only one place changes/);
-  assert.match(text, /after the user types an approval phrase or\s+`revoke`, the hook has changed it, so Read it again first/);
-  assert.match(text, /`git commit … && date -u \+%Y-%m-%dT%H:%M:%SZ`/);
-  assert.match(text, /otherwise run `date -u \+%Y-%m-%dT%H:%M:%SZ` on its own/);
+  assert.match(text, /One command per event/);
+  assert.match(text, /fix the cause, don't edit the ledger by hand instead/);
+  assert.doesNotMatch(text, /One ledger update per event|Read it again first/);
 });
 
 test('S11 (f): the retro runs no tests and commits what it wrote, or says clearly what is uncommitted', () => {
@@ -267,12 +373,12 @@ test('S12 A4: test author fingerprints its test files; the verifier recomputes t
   const verifier = read('agents', 'verifier.md');
   assert.match(verifier, /recompute them with one command \(`sha256sum <files>`\)/);
   assert.match(verifier, /if a listed test file's fingerprint differs, or if any\s+other test, spec, rubric/);
-  assert.match(read('guides', 'lifecycle.md'), /lists each test file it wrote with a SHA-256 fingerprint, which the\s+verifier checks/);
+  assert.match(read('guides', 'lifecycle.md'), /lists each test file\s+it wrote with a SHA-256 fingerprint, which the verifier checks/);
 });
 
 test('S12 A5: the done record is committed on a branch before or after shipping, never directly on main', () => {
   const text = read('guides', 'lifecycle.md');
-  assert.match(text, /\*\*Without `ship\.deploy`:\*\* on the feature branch, set `stage: done`/);
+  assert.match(text, /\*\*Without `ship\.deploy`:\*\* on the feature branch, `set stage=done active_task=none`/);
   assert.match(text, /commit \(`docs\(specs\): mark <feature> done`\); then merge as\s+`git\.merge` says/);
   assert.match(text, /\*\*With `ship\.deploy`:\*\* the shipper writes its report into the active feature/);
   assert.match(text, /create `chore\/<feature>-done` from the main branch, set `stage: done`/);
@@ -301,3 +407,4 @@ test('S12: the shipper runs ship.deploy exactly as configured, alone, and reads 
   assert.match(text, /Read the result \(output and exit code\) from the tool output/);
   assert.match(text, /\*\*A refused command → no variants\.\*\*/);
 });
+

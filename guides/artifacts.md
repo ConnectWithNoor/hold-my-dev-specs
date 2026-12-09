@@ -11,26 +11,27 @@ specs/
 ├── ACTIVE                         # one line: folder name of the active feature, e.g. 001-login
 ├── baseline/                      # spec-miner: what existing code already does
 └── 001-login/                     # NNN-short-name, numbered in creation order
-    ├── spec.md                    # what to build and how we check it
-    ├── rubric.md                  # how the verifier scores the work
-    ├── plan.md                    # how to build it (full lane only)
-    ├── tasks.md                   # small units of work (full lane only)
-    ├── ledger.md                  # progress: header for hooks + task statuses + log
-    ├── manifests/T01.json         # files a helper gets pasted into its brief
-    └── reports/                   # one report per helper run (names below)
+    ├── spec.md                    # what to build and how we check it (standard, high-risk)
+    ├── rubric.md                  # how the verifier scores the work (standard, high-risk)
+    ├── plan.md                    # how to build it + the plan check (standard, high-risk)
+    ├── tasks.md                   # slices or small tasks (standard, high-risk)
+    ├── ledger.md                  # progress: header for hooks + task statuses + log (every lane)
+    ├── manifests/T01.json         # files a helper gets pasted into its brief (T00 = whole feature)
+    └── reports/                   # one short report per helper run (names below)
 ```
-One feature is active at a time. `ACTIVE` is empty (or missing) when none is.
+One feature is active at a time. `ACTIVE` is empty (or missing) when none is. `specs/plan-checklist.md`
+(optional) is the project's own addition to the plan check; the retro adds approved findings to it.
 
 ## Files
 | File | Written by | Reviewed by | Rules |
 |---|---|---|---|
-| `spec.md` | master (with the user's answers) | user: `approve spec` | Every requirement has Given/When/Then criteria. **Open questions must be empty** before asking for approval |
+| `spec.md` | master (with the user's answers) | user: one approval with the plan | Every requirement has Given/When/Then criteria. **Open questions must be empty** before asking for approval |
 | `rubric.md` | master, before any building | user sees it with the spec | Defines scoring + the evidence each criterion needs. Builders never edit it |
-| `plan.md` | master | user: `approve plan` | Technical approach; names the files and test seams |
+| `plan.md` | master | user: one approval with the spec | Technical approach; names the files and test seams; ends with the filled-in plan check |
 | `tasks.md` | master, after plan approval | — | Definitions only. **Status lives in the ledger**, never here |
-| `ledger.md` | master; approval lines only by the approval hook | — | See [ledger.md](ledger.md) |
+| `ledger.md` | master, through the ledger script after creating it; approval values only by the approval hook | — | See [ledger.md](ledger.md) |
 | `manifests/<task>.json` | master | — | See "Context manifest" below |
-| `reports/*` | each helper writes its own report | master | Names in "Who may write what" below |
+| `reports/*` | each helper writes its own report; the master never writes one for it | master | Short: verdict + findings (integrity only when something is wrong). Names in "Who may write what" below |
 | `specs/baseline/<area>.md` | spec-miner only (offered by setup for existing code) | user, after mining | **A record of what existing code does today** (template `templates/baseline.md`): Requirement (`BR1.1`) and Invariant (`BI1`) blocks in Given/When/Then, each with `file:line` evidence and `Sure: high · medium · low`. Features **link** to these ids in their spec ("Baseline it changes") and never copy or edit them. Index of mined areas: `specs/baseline/index.md` |
 
 ## Who may write what
@@ -41,13 +42,13 @@ Hooks enforce this table; the helper is known from the hook input (`hold-my-dev-
 
 | Who | May write | Report file in `specs/<feature>/reports/` |
 |---|---|---|
-| Implementer / fixer | source code (gated); never protected paths | `<task>-impl.md` |
-| Test author | `paths.tests` only (gated) | `<task>-tests.md` |
-| Verifier | its report only (runs tests, changes nothing) | `<task>-verify-<round>.md`; lens mode: `<task>-verify-<round>-<lens>.md` |
+| Implementer (also when resumed to fix) | source code (gated); never protected paths | `<task>-impl.md`; fix rounds `<task>-fix-<n>.md` |
+| Test author | `paths.tests` only (gated) | `tests.md` (whole feature), or `<task>-tests.md` |
+| Verifier | its report only (runs tests, changes nothing) | whole feature: `verify-<round>.md`; per task: `<task>-verify-<round>.md`; lens mode: `<task>-verify-<round>-<lens>.md`; `plan-review.md`; `convergence.md` |
 | Explorer | its report only | `explore-<topic>.md` |
 | Spec-miner | `specs/baseline/**` only, its summary included (`specs/baseline/index.md`) | — |
 | Shipper | its report only; deploy and monitor commands come from the project settings and stay Ask first | `ship.md` |
-| Master | specs (approved ones locked), ledger (approval values and `done` excepted), manifests, `ACTIVE`; the settings file only with a permission prompt; Claude Code's permission files (`.claude/settings.json`, `.claude/settings.local.json`) only through Claude Code's own prompt, and `.mcp.json` (tool servers) only with the hook's permission prompt; no helper or other agent ever; everything else through the same gate; in `strict` never protected or test paths (`specs/**` excepted) | `final-check.md`; `break-loop-<task>.md` (retro, only after the user's yes) |
+| Master | specs (approved ones locked), ledger (approval values and `done` excepted; through the script), manifests, `ACTIVE`; the settings file only with a permission prompt; Claude Code's permission files (`.claude/settings.json`, `.claude/settings.local.json`) only through Claude Code's own prompt, and `.mcp.json` (tool servers) only with the hook's permission prompt; no helper or other agent ever; everything else through the same gate; in `strict` never protected or test paths (`specs/**` excepted) | `final-check.md`; `break-loop-<task>.md` (retro, only after the user's yes) |
 | Any other agent (not from this plugin, e.g. Claude Code's general-purpose helper) | source code through the gate only; never protected paths | none: no report files |
 
 No helper or other agent may ever change `.claude/hold-my-dev-specs.json`, and while the settings are
@@ -65,11 +66,15 @@ also not by copying or moving its folder (use Edit / Write, so the approval valu
 `git stash`, `git reset --hard`, `git merge`, `git cherry-pick`, `git revert`, `git switch`, or a
 `git checkout` of another branch.
 
-## Two lanes
-- **Full lane:** spec.md + rubric.md → `approve spec` → plan.md → `approve plan` → tasks.md → build.
-- **Quick lane** (tiny fixes, the user confirms the lane): one short `spec.md` from
-  `templates/spec-quick.md` that also holds a 3-line plan, plus `rubric.md`. One approval: `approve both`.
-  No plan.md, no tasks.md; the ledger holds a single task `T01`.
+## Three lanes
+The master picks the lane, with a one-line reason the user sees in the approval request
+(playbook: [lifecycle.md](lifecycle.md)).
+- **Tiny** (a few files, no `highRiskAreas`, no public input): a 2–3 line restatement in the ledger log,
+  no spec, rubric, plan or tasks files; a single task `T01`.
+- **Standard:** short `spec.md` + `rubric.md` + `plan.md`, approved together; `tasks.md` with 1–3
+  vertical slices; one verifier for the whole feature.
+- **High-risk** (touches `highRiskAreas` or public input): the same files, a plan review before the
+  approval, small tasks, a verifier per task plus the lens specialists.
 
 ## Context manifest
 `manifests/<task>.json` lists what the helper for that task must read. A hook pastes those files into

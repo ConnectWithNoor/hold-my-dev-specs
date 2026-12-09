@@ -1,6 +1,6 @@
 ---
 name: feature
-description: Runs the hold-my-dev-specs lifecycle for one change in a software project that has .claude/hold-my-dev-specs.json — intent, spec and plan the user approves, then building with verified helper agents, review and ship. Use when the user wants to build, change or fix something in such a project, or to continue the active feature. Software projects only — never for discussions or non-code work.
+description: Runs the hold-my-dev-specs lifecycle for one change in a software project that has .claude/hold-my-dev-specs.json — interview, one approval, then building with verified helper agents, review and ship. Use when the user wants to build, change or fix something in such a project, or to continue the active feature. Software projects only — never for discussions or non-code work.
 ---
 # Build one change with hold-my-dev-specs
 
@@ -12,9 +12,9 @@ The plugin's guides are two folders up from this skill (`../../guides/`), templa
 and `../../guides/ledger.md`. Read them (and templates and project files) with the **Read tool**, not
 shell `cat`, so they need no permission prompt.
 The templates, so there is nothing to list: `../../templates/ledger.md`, `../../templates/spec.md`,
-`../../templates/rubric.md`, `../../templates/plan.md`, `../../templates/tasks.md`,
-`../../templates/spec-quick.md`. Look at the project with Glob, Grep and Read, not shell `ls` / `find` /
-`cat` (listing the plugin's folder with `ls` is refused: it is outside the project).
+`../../templates/rubric.md`, `../../templates/plan.md`, `../../templates/tasks.md`. Look at the project
+with Glob, Grep and Read, not shell `ls` / `find` / `cat` (listing the plugin's folder with `ls` is
+refused: it is outside the project).
 
 ## Before anything
 - No `.claude/hold-my-dev-specs.json`, or the workflow-state note says the settings are unfinished or
@@ -23,19 +23,18 @@ The templates, so there is nothing to list: `../../templates/ledger.md`, `../../
   (the workflow-state note at the top of each message tells you where you are). The user wants
   something else → ask: finish it first, or pause it.
 
-## The approvals
-The user approves by typing an exact phrase, which a hook records:
-- set `awaiting: spec` → the user types `approve spec`
-- set `awaiting: plan` → `approve plan` (only after the spec is approved)
-- quick lane: `awaiting: both` → `approve both`
-- `revoke` (any time) clears both approvals. Then ask what should change; nothing (e.g. the user was
-  trying it out) → ask for the approvals again right away: `approve spec` (quick lane: `approve both`).
+## The one approval
+Pick the lane (tiny · standard · high-risk) with a one-line reason. Show the user everything at once —
+the tiny restatement, or spec and plan together — after `ledger.js set awaiting=both`, and say how to
+approve: a reply starting with "yes", "ok" or "approve"; anything added after it is a note you apply.
+A hook records the approval; never write approval values yourself. `revoke` (any time) clears it; the
+next "yes" approves again. Approved spec, rubric and plan are locked: to change one, the user types
+`revoke` first.
 
-Always tell the user the exact phrase to type. Never write the approval values yourself; the hook blocks
-it. Approved spec, rubric and plan are locked: to change one, the user types `revoke` first.
-
-## Keep the user in the loop
-- Small steps; after each stage, say what was done and what comes next.
-- Pause and ask whenever something that changes the result is unclear, a spec problem appears, the
-  fix-round cap is reached, or progress stalls (see the playbook).
-- End every stage with: done · how it was checked · what's left · next step.
+## Then work alone
+- Ask every question in the interview, before the approval. After it, no "go" between tasks and no
+  check-ins: work until "ready for your review".
+- Stop only for a real spec contradiction, the fix-round cap, a non-zero `env-check`, or an action the
+  safety rules ask for (see the playbook).
+- The ledger changes only through `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.js"`.
+- At the end: done · how it was checked · what's left · next step, with the manual-review checklist.
