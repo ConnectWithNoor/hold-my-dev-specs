@@ -23,15 +23,15 @@ While it is unfinished or broken, only the master may repair it (or anything els
 | `verification.passThreshold` | Weighted rubric score needed to pass (1–10) | `7` |
 | `verification.lenses` | Extra review angles: `silent-failure` · `security` | asked |
 | `verification.browserBudget` | v2. Time box for browser checks per lane: `{ "tiny": { "minutes": 5, "toolCalls": 20 }, "standard": { … 15, 60 }, "high-risk": { … 25, 100 } }`; a file may set only what differs | the defaults |
-| `verification.highRiskAreas` | Paths that get a separate specialist reviewer: when a task changes one, the master also starts one verifier in lens mode per active lens, and the task passes only if all of them pass | asked |
-| `fixLoop.maxRounds` | Verifier ↔ fixer rounds before asking the user. v2: optional, default `2` (required in version 1) | `2` |
+| `verification.highRiskAreas` | Paths that make a change **high-risk**: the plan is reviewed before the approval, each task gets its own verifier plus one specialist verifier per active lens, and the task passes only if all of them pass. Changes outside these paths (and without public input) run in the tiny or standard lane | asked |
+| `fixLoop.maxRounds` | Failed verifier rounds on a task (or the whole feature) before stopping to ask the user; each fix round resumes the original builder. v2: optional, default `2` (required in version 1) | `2` |
 | `parallel` | v2. Build independent slices side by side (`true`) or one after another | `false` |
 | `metrics` | v2. One metrics line per task in the ledger (helper runs, minutes, tokens, prompts) | `true` |
-| `readiness.databaseCheck` | v2. `{ "command", "productionPattern" }`: a command that prints which database / environment local services use, and a regular expression (case-insensitive) that means production; `env-check` runs it before any check that touches data and stops on a match. `null` = not set up | asked |
+| `readiness.databaseCheck` | v2. `{ "command", "productionPattern" }`: a command that prints which database / environment local services use, and a regular expression (case-insensitive) that means production. Before any check that touches data, `node "${CLAUDE_PLUGIN_ROOT}/scripts/env-check.js"` runs it: exit 0 = not production, 1 = production, 2 = the command failed or printed nothing, 3 = not set up; anything but 0 stops the work. `null` = not set up | asked |
 | `readiness.browserCommand` | v2. The exact command of the browser tool, tested once at setup. `null` = none | asked |
 | `readiness.seedCommand` | v2. Command that fills the local database with sample data for checks. `null` = none | asked |
-| `readiness.loginState` | v2. Path to a saved login state file the user creates once (e.g. a browser storage-state file), so helpers can open staff pages. **Never a password.** `null` = none | asked |
-| `readiness.frontendTests` | v2. Command of the web / admin test runner. `null` = none | asked |
+| `readiness.loginState` | v2. Path to a saved login state file the user creates once (e.g. a browser storage-state file), so helpers can open staff pages. **Never a password.** The file must be git-ignored (setup checks it). `null` = none | asked |
+| `readiness.frontendTests` | v2. Command of the web / admin test runner, so screens are tested by a runner instead of slow browser checks. Adding one is a package install: asked first. `null` = none | asked |
 | `contextManifest.maxFileBytes` / `maxTotalBytes` | Caps for pasted files | `32768` / `131072` |
 | `workflowState.skipKeyword` | Word that hides the per-turn status note | `#nostate` |
 | `ship.manualReview` | Where the user checks the result: `local` · `staging` | asked |
@@ -45,6 +45,8 @@ A different model the master names on purpose is kept, and the brief notes it.
 ## Required fields and unfinished setup
 - **May stay `null` by design** (= "not used"): `commands.*`, `ship.deploy`, `ship.monitor`,
   `verification.tools`, `verification.highRiskAreas`. Lists may also be empty `[]`.
+- **Optional** (missing or `null` = the default): the keys marked v2, and in version 2 also
+  `fixLoop.maxRounds`.
 - **Required:** every other field.
 - A required field still `null` means **setup isn't finished** (for example, it was interrupted). Then
   gated edits are blocked, the same as for a broken ledger header; reading and editing `specs/` and this
@@ -124,3 +126,17 @@ live in Claude Code's own settings, not in this file:
   `make …`, `pyproject.toml` / `tox.ini` / `noxfile.py` for those tools, the script itself for
   `./scripts/…`. If that file isn't covered by `paths.protected`, **warn** and suggest adding it: otherwise
   an implementer could change the script behind the rule and run anything without a prompt.
+
+## Allow rules for the plugin's scripts (optional)
+The master runs two plugin scripts many times per feature: the ledger script and the database guard.
+Setup offers one allow rule each, in the same file as the command rules, with the plugin's real folder
+(what `${CLAUDE_PLUGIN_ROOT}` stands for at setup time):
+`Bash(node "<plugin folder>/scripts/ledger.js" *)` and `Bash(node "<plugin folder>/scripts/env-check.js")`.
+The folder name holds the plugin version, so after a plugin update the rules no longer match and each
+run asks again; run `setup` to replace them. The ledger script never writes approval values, and
+`env-check` runs only the command in this settings file, which helpers can't change.
+
+## Upgrading a version 1 file
+Version 1 files stay valid. Setup offers to upgrade one in place: keep every value, set
+`schemaVersion: 2`, and ask only the new v2 questions (readiness, `parallel`, `metrics`, browser budget;
+`fixLoop.maxRounds` may stay). Nothing changes until the user confirms the table of new values.

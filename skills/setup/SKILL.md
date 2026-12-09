@@ -15,6 +15,9 @@ no permission prompt), and write files with Write / Edit, never through shell re
 ## 1. Look first
 - Settings file exists and is complete → show a short summary and ask what to change.
   Unfinished or broken → say which fields, and continue with those only.
+  `schemaVersion: 1` → offer to upgrade it in place (guide section "Upgrading a version 1 file"): keep
+  every value and ask only the new questions (the browser time box in 5, then 6, 7 and the script rules
+  in 10).
 - Look at the repo before asking, so you can propose real values: languages, package files, test folders
   and commands, lint / format / typecheck configs, CI files, main branch name. Look with Glob, Grep and
   Read, not shell `ls` / `find` / `cat` (those can ask for permission; the file tools don't).
@@ -39,16 +42,32 @@ where the guide suggests one:
    `strict` it runs by itself after replies: **warn clearly** and recommend the `{files}` form.
 5. **Verification:** signals (browser, screenshot, logs, code-only), validation tools to use
    (e.g. a browser plugin for a web app — installing anything is the user's call), pass threshold
-   (suggest 7), lenses (`silent-failure`, `security`), high-risk paths.
-6. **Loop and context:** fix rounds (suggest 3), manifest caps (suggest 32768 / 131072 bytes), skip
-   keyword (suggest `#nostate`).
-7. **Ship:** manual review `local` or `staging`, deploy command, monitor command (`null` = not used).
-8. **Git:** main branch name, merge method `local` or `pr`.
-9. **Allow rules** (guide section "Allow rules for the project's commands"): show the exact rule for each
+   (suggest 7), lenses (`silent-failure`, `security`), high-risk paths (they decide the high-risk lane),
+   browser time box per lane (suggest the defaults).
+6. **Loop and context:** fix rounds (suggest 2), build slices side by side (`parallel`, suggest no),
+   metrics lines (suggest yes), manifest caps (suggest 32768 / 131072 bytes), skip keyword (suggest
+   `#nostate`).
+7. **Readiness** — ask once, so helpers never stop on these mid-build (skip what the project doesn't
+   have; `null` = not used):
+   - **Database check:** a command that prints which database / environment the local services use,
+     and the pattern that means production. Run it once and show the output, so the user sees it works.
+   - **Browser command:** the exact command of the browser tool. Test it once (e.g. its version) and
+     write the command that worked.
+   - **Seed command:** fills the local database with sample data for checks.
+   - **Login state:** a file the user creates once (e.g. a saved browser login), so helpers can open
+     staff pages. Never a password. Check `git check-ignore -q <file>`; if it isn't ignored, add it to
+     `.gitignore` (with the user's yes).
+   - **Frontend test runner** (optional): the command, if one exists. Adding one is a package install:
+     ask first, and only after the user's yes.
+8. **Ship:** manual review `local` or `staging`, deploy command, monitor command (`null` = not used).
+9. **Git:** main branch name, merge method `local` or `pr`.
+10. **Allow rules** (guide section "Allow rules for the project's commands"): show the exact rule for each
    configured command and ask: shared `.claude/settings.json`, personal `.claude/settings.local.json`, or
    none. For each rule, name the file that decides what the command runs; if `paths.protected` doesn't
    cover it, **warn** (an allowed command is only safe if builders can't change what it runs) and suggest
-   adding it.
+   adding it. Also offer the two plugin-script rules (guide section "Allow rules for the plugin's
+   scripts"): `node "${CLAUDE_PLUGIN_ROOT}/scripts/ledger.js"` and
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/env-check.js"`, written with the real folder.
 
 ## 3. Confirm, then write
 Restate every value in one table (the allow rules and their file included) and wait for the user's
@@ -58,11 +77,11 @@ confirmation. Then:
    the settings file; don't copy its values.
 2. If the user chose allow rules: add them to the chosen file as the guide says (read it first, keep
    everything else).
-3. Write `.claude/hold-my-dev-specs.json` **last** — its existence switches the plugin's hooks on.
+3. Write `.claude/hold-my-dev-specs.json` (`schemaVersion: 2`) **last** — its existence switches the plugin's hooks on.
    Claude Code asks the user's permission for files in `.claude/` (and the hook does too if the file
    already exists); that is expected.
-4. **Commit both files** (and `.claude/settings.json` if the rules went there; never
-   `.claude/settings.local.json`) without committing to the main branch directly: create `chore/setup`
+4. **Commit both files** (and `.claude/settings.json` if the rules went there, and `.gitignore` if it
+   changed; never `.claude/settings.local.json`) without committing to the main branch directly: create `chore/setup`
    from the main branch, commit (`chore(setup): add hold-my-dev-specs settings`, no AI attribution lines),
    then merge it into the main branch as `git.merge` says (`local`: fast-forward; `pr`: ask the user
    before opening a pull request). Tell the user first that the merge may ask for permission once (the

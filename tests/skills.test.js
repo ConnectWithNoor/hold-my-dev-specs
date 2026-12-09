@@ -408,3 +408,21 @@ test('S12: the shipper runs ship.deploy exactly as configured, alone, and reads 
   assert.match(text, /\*\*A refused command → no variants\.\*\*/);
 });
 
+// ── v0.2: setup readiness, retro additions ───────────────────────────────
+test('setup: asks the four readiness items once, writes schemaVersion 2, offers script allow rules and the v1 upgrade', () => {
+  const { body } = parse(path.join(ROOT, 'skills', 'setup', 'SKILL.md'));
+  for (const item of ['**Database check:**', '**Browser command:**', '**Seed command:**', '**Login state:**', '**Frontend test runner**']) {
+    assert.ok(body.includes(item), item);
+  }
+  assert.match(body, /Test it once/);
+  assert.match(body, /Never a password\. Check `git check-ignore -q <file>`/);
+  assert.match(body, /Adding one is a package install:\s+ask first/);
+  assert.match(body, /`schemaVersion: 2`/);
+  assert.match(body, /`schemaVersion: 1` → offer to upgrade it in place/);
+  assert.match(body, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/ledger\.js"` and\s+`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/env-check\.js"`/);
+  assert.match(body, /fix rounds \(suggest 2\)/);
+  const guide = read('guides', 'project-config.md');
+  assert.match(guide, /## Allow rules for the plugin's scripts \(optional\)/);
+  assert.match(guide, /## Upgrading a version 1 file/);
+  assert.match(guide, /The file must be git-ignored \(setup checks it\)/);
+});
