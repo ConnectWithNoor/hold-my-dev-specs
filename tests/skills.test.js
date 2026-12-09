@@ -385,9 +385,10 @@ test('S12 A5: the done record is committed on a branch before or after shipping,
   assert.match(text, /never directly on the main branch/);
 });
 
-test('S12 group B: the README names exactly the approval phrases the hook accepts, and how to install', () => {
+test('S12 group B: the README names exactly the approval words the hook accepts, and how to install', () => {
   const readme = read('README.md');
-  for (const phrase of Object.keys(PHRASES)) assert.ok(readme.includes(`| \`${phrase}\` |`), phrase);
+  for (const word of APPROVAL_WORDS) assert.ok(readme.includes(`\`${word}\``), word);
+  assert.ok(readme.includes('| `revoke` (the whole message) |'));
   assert.match(readme, /\/plugin marketplace add ConnectWithNoor\/hold-my-dev-specs\n\/plugin install hold-my-dev-specs@connectwithnoor/);
   assert.equal(JSON.parse(read('.claude-plugin', 'marketplace.json')).name, 'connectwithnoor');
   assert.doesNotMatch(readme, /Not ready to use yet/);

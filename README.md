@@ -7,26 +7,25 @@ didn't build it.
 
 **Status:** version 0.1.0, the first public release. Tested on Linux.
 
-**Contents:** [The method](#the-method) · [The stages and your phrases](#the-stages-and-your-phrases) ·
+**Contents:** [The method](#the-method) · [The stages and your approval](#the-stages-and-your-approval) ·
 [Who controls what](#who-controls-what) · [Best practices it follows](#best-practices-it-follows) ·
 [How it compares](#how-it-compares) · [Install](#install) · [Quick start](#quick-start) ·
 [Profiles](#profiles) · [Requirements](#requirements) · [Permission prompts to expect](#permission-prompts-to-expect) ·
 [Limits](#what-the-protections-can-and-cant-do) · [Go deeper](#go-deeper)
 
 ## The method
-Every change, from "add a logout button" to a new feature, takes the same path. The **master** (your
-main Claude session) runs it and starts **helpers** (separate Claude agents, each with one job and a
-clean memory) for the building and the checking.
+Every change takes the same path, sized to the change. The **master** (your main Claude session) runs
+it and starts **helpers** (separate Claude agents, each with one job and a clean memory) for the
+building and the checking.
 
 ```mermaid
 flowchart LR
-    I["Intent: what and why"] --> S["Spec + rubric"]
-    S -->|you type: approve spec| P["Plan"]
-    P -->|you type: approve plan| T["Tasks"]
+    I["Intent: what and why"] --> S["Spec + Plan (tiny: a short restatement)"]
+    S -->|you reply: yes| T["Tasks"]
     T --> B["Build: tests first, then code"]
     B --> V["Verify: an independent checker"]
-    V -->|fails: a fresh fixer tries again| B
-    V -->|all tasks pass| R["Manual review: you try it"]
+    V -->|fails: the same builder fixes all findings| B
+    V -->|passes| R["Manual review: you try it"]
     R -->|you: checked, OK to ship| SH["Ship"]
     SH --> RE["Retro: lessons you approve"]
     V -.->|the spec itself is wrong| S
@@ -35,36 +34,43 @@ flowchart LR
     RE -.->|next change| I
 ```
 
-- **Intent:** the agent asks about the goal, who it's for, what's out of scope, and the constraints,
-  then repeats it back to you before writing anything.
+- **Intent:** the agent asks everything it needs up front: the goal, who it's for, what's out of scope,
+  odd cases, and how you will check the result.
+- **Lane:** it picks one of three lanes and tells you why in one line:
+
+  | Lane | For | What you read |
+  |---|---|---|
+  | **tiny** | a few files, nothing risky | a 2–3 line restatement |
+  | **standard** | most changes | a short spec and plan, built in 1–3 working slices |
+  | **high-risk** | the project's risky areas, or anything strangers can send in (forms, public APIs, uploads) | a full spec and plan, checked by a reviewer first, built in small tasks |
+
 - **Spec + rubric:** what to build, as numbered checks written as *Given / When / Then* ("Given a
   logged-in user, When they click Log out, Then they see the login page"). The **rubric** is the
-  scoring sheet the checker uses later.
-- **Plan and tasks:** how to build it, split into tasks small enough to check one by one.
-- **Build and verify:** for each task, a test author writes tests that fail first, an implementer makes
-  them pass, and a verifier checks the result against the spec with real evidence. A failed task goes to
-  a *fresh* implementer with the verifier's findings; after 3 failed rounds (the suggested limit) the
+  scoring sheet the checker uses later. The **plan** says how to build it and ends with a checklist of
+  things that often go wrong (odd input, error messages, logs, docs, page layout).
+- **One approval:** you approve the spec and plan together (tiny: the restatement). After that the agent
+  works by itself until the result is ready for your review.
+- **Build and verify:** a test author writes tests that fail first; a builder makes them pass and
+  checks its own work; a verifier that didn't build it checks the result with real evidence. If the
+  check fails, the same builder fixes all findings in one go. After 2 failed rounds (the default) the
   agent stops and asks you.
 - **Manual review, ship, retro:** you try the result; the agent merges (and deploys, if you set that up);
   a retro proposes lessons, and only the ones you approve are written down.
 
-**Quick lane:** a tiny change (a typo, a one-line fix) gets one short spec and one approval,
-`approve both`. Same checks, less paperwork; the agent proposes it and you confirm.
-
-## The stages and your phrases
+## The stages and your approval
 Each feature has a **ledger** (`specs/<feature>/ledger.md`): its progress record. The agent moves it
-from stage to stage; **only your typed phrases** record approvals, through a hook (a small script Claude
-Code runs before or after actions).
+from stage to stage; **only your own message** records the approval, through a hook (a small script
+Claude Code runs before or after actions).
 
 ```mermaid
 stateDiagram-v2
     [*] --> spec: intent agreed
-    spec --> plan: approve spec
-    plan --> tasks: approve plan
-    spec --> build: approve both (quick lane)
+    spec --> plan
+    plan --> tasks: your yes
+    spec --> build: your yes (tiny lane)
     tasks --> build
-    build --> validate: all tasks verified
-    validate --> review
+    build --> validate: all tasks built
+    validate --> review: checks pass
     review --> ship: you confirm the check
     review --> build: bug found
     ship --> done
@@ -76,37 +82,39 @@ stateDiagram-v2
     review --> spec: revoke
 ```
 
-| You type (the whole message, nothing else) | When | What happens |
+| You reply | When | What happens |
 |---|---|---|
-| `approve spec` | the spec and rubric are right | recorded with the time; the agent writes the plan |
-| `approve plan` | the plan is right (after the spec) | recorded; building may start |
-| `approve both` | quick lane only | spec and plan approved together |
-| `revoke` | any time before shipping | both approvals are taken back and building stops |
+| a message starting with `yes`, `ok`, `approve` (also `y`, `approved`, `okay`, `go`, `lgtm`) | the agent asks for your approval | spec and plan are approved, with the time; anything you add after the first word is a note the agent applies |
+| `revoke` (the whole message) | any time before shipping | the approval is taken back and building stops; your next "yes" approves again |
 
-Each phrase shows a confirmation line (`✅ Spec approved 19:20`, `↩ Approvals revoked …`). A phrase with
-anything added records nothing; a near miss such as `approve spec.` shows the exact phrase to type.
-`done` is final: new work on a finished feature is a new feature.
+You see a confirmation line (`✅ Spec and plan approved 19:20`, plus `— your notes go to Claude` when you
+added words). A question (`ok, but what about …?`) or a "not yet" (`ok, wait`) approves nothing; you get
+a one-line hint instead. `done` is final: new work on a finished feature is a new feature.
+
+The agent stops after your approval only when it must: the spec turns out to be wrong, the fix-round
+limit is reached, the database check says a local service uses production data, or a step needs your
+permission (push, merge into the main branch, an install).
 
 ## Who controls what
 | Stays with you | Automatic |
 |---|---|
-| The goal, scope and constraints (the agent asks, never guesses) | Writing the spec, rubric, plan and tasks as drafts for you |
-| Approving the spec and the plan, by typed phrase | Recording your approval with a timestamp |
-| Taking approvals back (`revoke`) | Blocking code changes until both approvals are in |
-| Every choice in the project settings (models, paths, commands, how you ship) | Writing tests, writing code, checking each task, retrying failed tasks |
+| The goal, scope and constraints (the agent asks, never guesses) | Picking the lane, writing the spec, rubric, plan and tasks as drafts for you |
+| The one approval, in your own words; notes you add | Recording your approval with a timestamp |
+| Taking the approval back (`revoke`) | Blocking code changes until you approve |
+| Every choice in the project settings (models, paths, commands, how you ship, the database check) | Writing tests, writing code, checking it, fixing failed checks |
 | The manual review before shipping | Merging and the deploy command you configured, after your OK |
-| Which retro lessons get written down | Keeping the ledger, committing each verified task |
-| Anything that leaves your machine (push, pull request, deploy): permission prompts | Stopping to ask you after the fix-round limit, or when the spec itself looks wrong |
+| Which retro lessons get written down | Keeping the ledger, committing the work in small steps |
+| Anything that leaves your machine (push, pull request, deploy): permission prompts | Stopping to ask you after the fix-round limit, when the spec looks wrong, or when the database check fails |
 
 ## Best practices it follows
 | Practice | How the plugin does it |
 |---|---|
-| Requirements before code | Spec with Given / When / Then checks; source code is blocked until you approve spec and plan |
+| Requirements before code | Spec with Given / When / Then checks (tiny lane: a short restatement); source code is blocked until you approve |
 | Tests first | A test author writes tests that must fail for the right reason before any code exists |
-| Independent review | A verifier that didn't build the task scores it against the rubric with evidence; it can run on a different model |
+| Independent review | A verifier that didn't build the work scores it against the rubric with evidence; risky work also gets security and silent-failure reviewers; it can run on a different model |
 | Least privilege (each part gets only the rights it needs) | Each helper may write only its own area: the test author only tests, the implementer only source code, checkers only their reports; nobody but the master touches settings, `.claude/`, `CLAUDE.md` or `.git/` |
 | Tamper resistance | Builders can't change tests or quality configs; the test author fingerprints its tests and the verifier checks them |
-| Small, verified commits | One branch per feature, one commit per verified task, Conventional Commits, never a direct commit on the main branch |
+| Small commits | One branch per feature, one commit per task (and per fix round), Conventional Commits, never a direct commit on the main branch |
 | Decision records | The project's lasting decisions live in [docs/adr/](docs/adr/README.md) |
 | Secret safety | An optional safety copy blocks reading or committing secrets and asks before risky commands; Claude Code's own deny rules are recommended too |
 | Continuous learning | A retro turns evidence into lessons, written only after your yes |
@@ -118,7 +126,7 @@ on 2026-11-24**; follow the links for the current state.
 
 | | What it is | Approvals before code | Tests first | Independent review | Where it is stronger |
 |---|---|---|---|---|---|
-| **hold-my-dev-specs** (this) | Claude Code plugin | **Enforced by hooks**: code edits blocked until your typed approvals; approved documents locked | Required (a separate test author) | A separate verifier per task, plus a whole-feature check | — |
+| **hold-my-dev-specs** (this) | Claude Code plugin | **Enforced by hooks**: code edits blocked until your approval; approved documents locked | Required (a separate test author) | A separate verifier, sized by risk: one for the whole feature, or one per task plus specialist reviewers for risky work | — |
 | [Spec Kit](https://github.com/github/spec-kit) (GitHub) | Toolkit for 40+ coding agents: constitution → specify → plan → tasks → implement → converge | Review each result before continuing (guidance); hooks and quality gates come as extensions | Not required | Not described as a separate agent | Works with many agents and switches between them, extensions and presets, offline use, not limited to software |
 | [Kiro](https://kiro.dev/docs/specs/) (AWS) | Its own agent (IDE, CLI, web): requirements → design → tasks | A review step per phase; its hooks *can* block tools if you write them | Not described | Requirements analysis before design | A complete product (IDE, CLI, web, mobile), EARS requirements, cloud sessions |
 | [Superpowers](https://github.com/obra/superpowers) | Skills plugin for Claude Code and 15 other tools: brainstorm → plan → subagents per task | Sign-off on design and plan (skills; no blocking hook) | Required by its skills | Two-stage review after each task | Broad skill set, git worktrees, the largest community of these |
@@ -144,14 +152,16 @@ line. The plugin does nothing in a project until you set it up there.
 
 ## Quick start
 1. In a software project, say "set up this project for hold-my-dev-specs". Setup asks a few groups of
-   questions (models, how strict, which paths, test commands, how you ship) and writes
-   `.claude/hold-my-dev-specs.json`.
+   questions (models, how strict, which paths, test commands, how you ship, how to check which database
+   local services use) and writes `.claude/hold-my-dev-specs.json`.
 2. Ask for a change, e.g. "add a command-line tool that prints a greeting". The agent asks about your
-   goal, then writes a spec and a rubric in `specs/001-…/`.
-3. Read them and type the phrase it shows. Then the plan, the same way. After that, helpers write the
-   tests, the code and the checks; the agent asks you only when something needs your decision.
-4. Check the result when asked ("checked, OK to ship"). Afterwards, "what can we learn from this
-   feature?" starts a short retro.
+   goal and the details it needs, picks a lane, then writes a spec, rubric and plan in `specs/001-…/`
+   (tiny lane: a 2–3 line restatement).
+3. Read them and reply "yes" (add any notes after it). After that, helpers write the tests, the code and
+   the checks by themselves; the agent comes back when the result is ready for your review, or when it
+   really needs you.
+4. Check the result with the checklist it gives you ("checked, OK to ship"). Afterwards, "what can we
+   learn from this feature?" starts a short retro.
 
 ## Profiles
 How strict the plugin is, chosen at setup (details: [guides/project-config.md](guides/project-config.md)):

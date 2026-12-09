@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { HELPERS } = require('../hooks/scripts/lib/agents');
-const { PHRASES } = require('../hooks/scripts/lib/approvals');
+const { APPROVAL_WORDS } = require('../hooks/scripts/lib/approvals');
 
 const ROOT = path.join(__dirname, '..');
 const DOCS = { readme: 'README.md', how: 'docs/how-it-works.md', contributing: 'CONTRIBUTING.md' };
@@ -19,7 +19,7 @@ const headings = (md) => [...md.matchAll(/^#{1,6} (.+)$/gm)].map((m) => m[1]);
 const mermaidBlocks = (md) => [...md.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
 
 const REQUIRED = {
-  readme: ['The method', 'The stages and your phrases', 'Who controls what', 'Best practices it follows', 'How it compares',
+  readme: ['The method', 'The stages and your approval', 'Who controls what', 'Best practices it follows', 'How it compares',
     'Install', 'Quick start', 'Profiles', 'Requirements', 'Permission prompts to expect', "What the protections can and can't do", 'Go deeper', 'License'],
   how: ['Skills', 'Helpers (agents)', 'Hooks', 'One task, step by step', 'Evals', 'Saving context and usage'],
   contributing: ['Set up', 'Making a change', 'Evals', 'Privacy', 'License'],
@@ -67,11 +67,28 @@ test('README: the method diagram covers every stage and its feedback loops', () 
   const [flow, states] = mermaidBlocks(text.readme);
   assert.match(flow, /^flowchart/);
   for (const stage of ['Intent', 'Spec', 'Plan', 'Tasks', 'Build', 'Verify', 'Manual review', 'Ship', 'Retro']) assert.ok(flow.includes(stage), stage);
-  for (const loop of ['fresh fixer', 'the spec itself is wrong', 'bug', 'wrong requirement']) assert.ok(flow.includes(loop), loop);
+  for (const loop of ['the same builder fixes all findings', 'the spec itself is wrong', 'bug', 'wrong requirement']) assert.ok(flow.includes(loop), loop);
   assert.match(states, /^stateDiagram-v2/);
   for (const stage of ['spec', 'plan', 'tasks', 'build', 'validate', 'review', 'ship', 'done']) assert.match(states, new RegExp(`\\b${stage}\\b`), stage);
-  for (const phrase of Object.keys(PHRASES)) assert.ok(states.includes(`: ${phrase}`), phrase);
+  assert.ok(states.includes('plan --> tasks: your yes'));
+  assert.ok(states.includes('spec --> build: your yes (tiny lane)'));
   for (const from of ['plan', 'tasks', 'build', 'validate', 'review']) assert.ok(states.includes(`${from} --> spec: revoke`), from);
+});
+
+test('README: the lanes, the one approval in natural words, and the four reasons to stop', () => {
+  for (const lane of ['**tiny**', '**standard**', '**high-risk**']) assert.ok(text.readme.includes(`| ${lane} |`), lane);
+  for (const word of APPROVAL_WORDS) assert.ok(text.readme.includes(`\`${word}\``), word);
+  assert.ok(text.readme.includes('| `revoke` (the whole message) |'));
+  assert.ok(text.readme.includes('`✅ Spec and plan approved 19:20`'));
+  assert.ok(text.readme.includes('`— your notes go to Claude`'));
+  assert.match(text.readme, /After 2 failed rounds \(the default\) the\s+agent stops and asks you/);
+  assert.match(text.readme, /the database check says a local service uses production data/);
+});
+
+test('README and how-it-works: no v0.1 wording left', () => {
+  for (const [key, t] of [['readme', text.readme]]) {
+    assert.doesNotMatch(t, /approve (spec|plan|both)|fresh (fixer|implementer)|quick lane|process log|3 failed rounds|typed phrase|Each phrase shows/i, key);
+  }
 });
 
 test('README: the comparison names each tool with a link and the date it was checked', () => {
